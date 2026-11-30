@@ -136,7 +136,8 @@ function agrupar_(filas, tz, desde, hasta) {
     if (cosecha < desde || cosecha > hasta) { bloqueAnterior = null; return; }
 
     let so = soTxt(r['SO']);
-    const pendiente = !so || /^pend/i.test(so);
+    // "PENDIENTE"/"PEND..." y "HOLD" son el mismo caso: todavía no hay número de SO real.
+    const pendiente = !so || /^(pend|hold)/i.test(so);
     const destino = txt(r['Destination']);
     let key;
     if (!pendiente) {
