@@ -20,7 +20,15 @@ const DOMINIOS = ['harvesttekmex.com', 'sfcos.com'];
 const EXCLUIR = ['QUERY'];
 // Encabezados mínimos para considerar una pestaña como "hoja de programación":
 const REQUERIDOS = ['SO', 'Harvest Date', 'Product', 'Client', 'Pallets'];
-const CACHE_SEG = 60;
+// 270s (4.5 min): un poco menos que VENTAS_POLL_MS (5 min) del front-end, para que
+// la mayoría de los doPost (auto-poll de varios usuarios + clics manuales de "Actualizar")
+// reutilicen el mismo resultado en vez de volver a golpear la Sheets API cada vez.
+// Antes estaba en 60s: con 5 min entre polls, casi ningún request caía dentro de esa
+// ventana de cache, así que cada poll/click de cada usuario pegaba directo a Sheets,
+// y eso agotaba la cuota compartida (el script corre "Ejecutar como: Yo", una sola
+// identidad para todos los usuarios) sobre todo cuando alguien reintentaba varias
+// veces seguidas tras ver el error.
+const CACHE_SEG = 270;
 
 // Prueba rápida desde el navegador: abre la URL /exec y debe decir ok:true
 function doGet() {
@@ -136,7 +144,8 @@ function agrupar_(filas, tz, desde, hasta) {
     if (cosecha < desde || cosecha > hasta) { bloqueAnterior = null; return; }
 
     let so = soTxt(r['SO']);
-    const pendiente = !so || /^pend/i.test(so);
+    // "PENDIENTE"/"PEND..." y "HOLD" son el mismo caso: todavía no hay número de SO real.
+    const pendiente = !so || /^(pend|hold)/i.test(so);
     const destino = txt(r['Destination']);
     let key;
     if (!pendiente) {

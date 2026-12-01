@@ -1253,8 +1253,8 @@ function fmtCorta(s){ if(!s)return'–'; const p=s.split('-'); return p[2]+'/'+p
 function ventasUrl(){ return (CFG.ventasUrl||VENTAS_URL_DEFAULT||'').trim(); }
 // Llave de ventas de una orden: la vinculada, o la de su SO si se capturó a mano (evita duplicar)
 function llaveOrden(o){ if(o.ventasKey) return o.ventasKey; const q=String(o.qt||'').trim(); return /^\d+$/.test(q)?'SO:'+q:null; }
-// SO pendiente (vacío o con texto "PEND…", p. ej. "SO PENDIENTE 1"): no se agrega a ningún programa hasta que ventas le asigne número.
-function esPendienteVentas(v){ return !!v.pendiente||/pend/i.test(String(v.so||'')); }
+// SO pendiente (vacío o con texto "PEND…"/"HOLD", p. ej. "SO PENDIENTE 1" o "HOLD"): no se agrega a ningún programa hasta que ventas le asigne número.
+function esPendienteVentas(v){ return !!v.pendiente||/^(pend|hold)/i.test(String(v.so||'')); }
 function esEspera(c){ return !c.estatusCarga||c.estatusCarga==='En espera'; }
 
 function snapVentas(v){
