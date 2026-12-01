@@ -1551,6 +1551,13 @@ async function importarSeleccion(juntar){
 let WIN=[], DESP=[], TRK={}, unsubWin=null, unsubDesp=null, winOk=false, despOk=false, panelDia='';
 let GOPEN=new Set(), GDIRTY=false, despLimit=20, despTotal=0, despScrollBound=false;
 const DESP_PAGE=20;
+// Ventana "en vivo" de Despachados: el listener de despachado==true ya no se queda abierto sobre
+// TODA la historia (crecía sin tope y cada edición de cualquier camión viejo recargaba una lectura
+// de Firestore por cada dispositivo conectado — la causa principal de los "Quota exceeded"). Para
+// una fecha más vieja que esta ventana, #desp-fecha dispara una sola consulta puntual (no listener).
+const DESP_DIAS=45;
+let despHist=null; // resultado de una búsqueda puntual fuera de la ventana en vivo (null = no aplica)
+let despHistBusy=false;
 const ESTATUS=['En espera','Cargando','Cargado','Fuera de rampa'];
 function estKey(s){ return s==='Cargando'?'cargando':s==='Cargado'?'cargado':s==='Fuera de rampa'?'fuera':'espera'; }
 function hhmm(){ const d=new Date(); return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'); }
@@ -1790,12 +1797,14 @@ function gRender(){
   [['n-pend',pend],['n-hoy',hoyL],['n-man',manL]].forEach(([i,l])=>{ const e=document.getElementById(i); if(e) e.textContent=winOk?l.length:''; });
 
   const fFecha=document.getElementById('desp-fecha').value;
-  let dl=DESP.filter(c=>!c.eliminado);
-  if(fFecha) dl=dl.filter(c=>(c.despachadoFecha||c.fecha)===fFecha);
+  const fueraVentana=!!fFecha&&fFecha<addDays(panelDia,-DESP_DIAS);
+  let dl=(fueraVentana?(despHist||[]):DESP).filter(c=>!c.eliminado);
+  if(fFecha&&!fueraVentana) dl=dl.filter(c=>(c.despachadoFecha||c.fecha)===fFecha);
   if(document.getElementById('desp-solo-pend').checked) dl=dl.filter(c=>!c.entregado);
   dl.sort((a,b)=>((b.despachadoFecha||b.fecha||'')+to24(b.horaDespacho)).localeCompare((a.despachadoFecha||a.fecha||'')+to24(a.horaDespacho)));
   despTotal=dl.length;
-  gFill('desp',dl.slice(0,despLimit),ed,despOk,despLimit>=dl.length?'— fin del historial —':'Desliza para ver más…');
+  const despCargado=fueraVentana?(!despHistBusy&&despHist!==null):despOk;
+  gFill('desp',dl.slice(0,despLimit),ed,despCargado,despLimit>=dl.length?'— fin del historial —':'Desliza para ver más…');
 
   const base=vivos.filter(c=>c.fecha>=ayer&&c.fecha<=hoy);
   const set=(i,v)=>{ const e=document.getElementById(i); if(e) e.textContent=winOk?v:'–'; };
@@ -1853,7 +1862,7 @@ function panelStart(){
   const mf=document.getElementById('man-fecha'), man=addDays(panelDia,1);
   mf.value=man; mf.min=man; mf.max=addDays(panelDia,7);
   ['pend','hoy','man','desp'].forEach(s=>{ document.getElementById('g-'+s).innerHTML='<thead>'+gHead(s)+'</thead>'; });
-  despLimit=DESP_PAGE; winOk=despOk=false; WIN=[]; DESP=[];
+  despLimit=DESP_PAGE; winOk=despOk=false; WIN=[]; DESP=[]; despHist=null; despHistBusy=false;
   if(!despScrollBound){
     const box=document.getElementById('desp-history');
     box.addEventListener('scroll',()=>{ if(box.scrollTop+box.clientHeight>box.scrollHeight-80&&despLimit<despTotal){ despLimit+=DESP_PAGE; gRender(); } });
@@ -1872,11 +1881,26 @@ function panelListen(){
   // Ventana: 14 días atrás (pendientes) a 7 adelante (planeación)
   unsubWin=col().where('fecha','>=',addDays(panelDia,-14)).where('fecha','<=',addDays(panelDia,7))
     .onSnapshot(s=>{ WIN=lista(s); winOk=true; gRender(); },err);
-  unsubDesp=col().where('despachado','==',true)
+  unsubDesp=col().where('despachado','==',true).where('fecha','>=',addDays(panelDia,-DESP_DIAS))
     .onSnapshot(s=>{ DESP=lista(s); despOk=true; gRender(); },err);
 }
 function onManFecha(){ const mf=document.getElementById('man-fecha'); if(!mf.value) mf.value=addDays(today(),1); mf.blur(); gRender(); revisarVentas(false); }
-function despFiltro(){ despLimit=DESP_PAGE; document.getElementById('desp-history').scrollTop=0; gRender(); }
+// Si la fecha elegida cae dentro de la ventana "en vivo" (DESP_DIAS), se filtra sobre DESP tal cual
+// ya se hacía. Si es más vieja, se hace UNA consulta puntual (sin listener) solo para ese día: así el
+// historial completo sigue disponible, pero sin que el listener en vivo tenga que cargar toda la
+// temporada ni recargar una lectura en cada dispositivo cada vez que se edita un camión viejo.
+async function despFiltro(){
+  despLimit=DESP_PAGE; document.getElementById('desp-history').scrollTop=0;
+  const fFecha=document.getElementById('desp-fecha').value;
+  const fueraVentana=!!fFecha&&panelDia&&fFecha<addDays(panelDia,-DESP_DIAS);
+  if(!fueraVentana){ despHist=null; despHistBusy=false; gRender(); return; }
+  despHist=null; despHistBusy=true; gRender();
+  try{
+    const snap=await col().where('despachado','==',true).where('fecha','==',fFecha).get();
+    despHist=snap.docs.map(d=>({id:d.id,...d.data()}));
+  }catch(e){ console.warn(e); toast('No se pudo leer ese historial: '+e.message,'error'); despHist=[]; }
+  despHistBusy=false; gRender();
+}
 
 async function panelActualizar(){
   if(!puedeEditar()){ loadCat().then(gRender); toast('El panel ya está al día: se actualiza solo','success'); return; }
