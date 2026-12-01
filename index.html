@@ -1238,7 +1238,7 @@ async function guardarCamion(id){
 //  - SO nuevos: aviso con botón Importar. SO que desaparece: aviso, nunca se borra el camión.
 //  - Nunca se toca transportista ni secciones 2 y 3.
 const VENTAS_URL_DEFAULT='https://script.google.com/macros/s/AKfycbwAyfNqCgH6wmuLBM9MePs1isF5YVjKNBYOylENFk-frjteWL3c6MGufpNgUnBJKNhWag/exec';
-const VENTAS_POLL_MS=5*60*1000;
+const VENTAS_POLL_MS=40*60*1000; // antes 5 min: se bajó la frecuencia para reducir lecturas de Firestore (equivalente a revisar la hoja cada rato, no en tiempo real)
 const MAX_PRODS=8;
 let VENTAS={ordenes:[],byKey:{},hojas:[],at:null};
 let VENTAS_NUEVAS=[];      // SO del día seleccionado sin importar
