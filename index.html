@@ -776,7 +776,7 @@ function renderCamiones(list,fecha){
       <td><span class="expand-icon" id="ei-${c.id}">▶</span></td>
       <td><span style="font-family:var(--mono);font-size:12px;font-weight:500;background:var(--text);color:#fff;padding:1px 7px;border-radius:4px">${i+1}</span></td>
       <td style="font-weight:500">${ventasBadge(c)}${esc(ords[0]?.cliente||'–')}${ords.length>1?` <span style="color:var(--text3);font-weight:400">+${ords.length-1}</span>`:''}</td>
-      <td class="mono">${esc(ords.map(o=>o.qt).filter(Boolean).join(', ')||'–')}</td>
+      <td class="mono">${soTxtPanel(ords)}</td>
       <td style="max-width:200px;overflow:hidden;text-overflow:ellipsis" title="${esc(ords.flatMap(o=>(o.productos||[]).map(p=>p.producto+' ('+(p.tarimas||0)+')')).join(', '))}">${esc((ords[0]?.productos||[{}])[0]?.producto||'–')}${prodExtra(ords)}</td>
       <td class="mono" style="white-space:nowrap">${entregaCamion(c)}</td>
       <td>${c.transportista||'–'}</td>
@@ -1253,8 +1253,19 @@ function fmtCorta(s){ if(!s)return'–'; const p=s.split('-'); return p[2]+'/'+p
 function ventasUrl(){ return (CFG.ventasUrl||VENTAS_URL_DEFAULT||'').trim(); }
 // Llave de ventas de una orden: la vinculada, o la de su SO si se capturó a mano (evita duplicar)
 function llaveOrden(o){ if(o.ventasKey) return o.ventasKey; const q=String(o.qt||'').trim(); return /^\d+$/.test(q)?'SO:'+q:null; }
-// SO pendiente (vacío o con texto "PEND…"/"HOLD", p. ej. "SO PENDIENTE 1" o "HOLD"): no se agrega a ningún programa hasta que ventas le asigne número.
-function esPendienteVentas(v){ return !!v.pendiente||/^(pend|hold)/i.test(String(v.so||'')); }
+// SO pendiente: ventas aún no asigna número real (vacío, "PENDIENTE", "HOLD", "SO1 ######"...).
+// Desde dic-2026 estas órdenes SÍ se importan para poder planearlas; cuando ventas ponga el número,
+// planSync las vincula solas con el SO real (mismo cliente, destino, fecha y productos).
+function esPendienteVentas(v){ return !!v.pendiente||!/^\d+$/.test(String(v.so||'').trim()); }
+function esSoPendiente(o){ return !!o&&/^PEND:/.test(o.ventasKey||'')&&!/^\d+$/.test(String(o.qt||'').trim()); }
+function soTxtPanel(ords){ return ords.map(o=>o.qt?esc(o.qt)+(esSoPendiente(o)?' <span title="Ventas aún no asigna número de SO" style="color:var(--amber,#b45309)">⏳</span>':''):'').filter(Boolean).join(', ')||'–'; }
+// Llaves viejas "SO:SO1 ######" (antes del 4-dic-2026 el puente tomaba estas etiquetas como SO real y juntaba clientes distintos)
+function esLlaveVieja(k){ return /^SO:/.test(k||'')&&!/^SO:\d+$/.test(k); }
+function idDocVentas(key){
+  let h=0; for(let i=0;i<key.length;i++) h=(h*31+key.charCodeAt(i))|0;
+  const limpio=key.replace(/[^A-Za-z0-9]+/g,'_');
+  return 'v_'+(/^PEND:/.test(key)?limpio.slice(0,100)+'_'+(h>>>0).toString(36):limpio.slice(0,120));
+}
 function esEspera(c){ return !c.estatusCarga||c.estatusCarga==='En espera'; }
 
 function snapVentas(v){
@@ -1293,6 +1304,12 @@ function planSync(trucks,ventas,fecha,opts){
     if(c.despachado||c.eliminado) return;
     const ords=c.ordenes||[];
     if(!ords.some(o=>o.ventasKey)) return;
+    // Camión creado con una llave vieja ("SO:SO1 ######") que ya no existe: si nadie lo ha trabajado, se quita solo;
+    // las órdenes correctas (separadas por cliente) se importan aparte como SO pendiente.
+    if(ords.every(o=>!o.ventasKey||(esLlaveVieja(o.ventasKey)&&!ventas.byKey[o.ventasKey]))&&c.origen==='ventas'&&esEspera(c)&&!c.transportista&&!c.rampa&&!c.ecoBox&&!c.ecoTruck&&!c.facturado){
+      acciones.push({id:c.id,update:{eliminado:true,eliminadoPor:'ventas (SO pendiente reagrupado)',eliminadoAt:new Date().toISOString()},auto:false,movido:false});
+      return;
+    }
     const aplicar=esEspera(c)||(opts.forzar&&opts.forzar.has(c.id));
     const nuevas=ords.map(o=>({...o}));
     const cambios=[], avisos=[], fechasNuevas=new Set();
@@ -1306,7 +1323,11 @@ function planSync(trucks,ventas,fecha,opts){
         const prods=JSON.stringify((s.p||[]).map(x=>x[0]).sort());
         const cands=ventas.ordenes.filter(x=>!importadas.has(x.key)&&!reusadas.has(x.key)&&
           x.cliente===s.c&&x.destino===s.d&&x.cosecha===s.f&&JSON.stringify(x.productos.map(p=>p.producto).sort())===prods);
-        if(cands.length===1){ v=cands[0]; reusadas.add(v.key); }
+        // Si hay varias iguales (p. ej. dos camiones de Hearts de OMF el mismo día), se toma la de mismas tarimas; si siguen empatadas son intercambiables.
+        const tar=JSON.stringify((s.p||[]).map(x=>x[0]+':'+x[1]).sort());
+        const exactas=cands.filter(x=>JSON.stringify(x.productos.map(p=>p.producto+':'+(Number(p.tarimas)||0)).sort())===tar);
+        const elegida=exactas[0]||(cands.length===1?cands[0]:null);
+        if(elegida){ v=elegida; reusadas.add(v.key); }
       }
       if(!v){ avisos.push(`SO ${o.qt||'PENDIENTE'} ya no aparece en ventas`); fuera=true; return; }
       const snap=snapVentas(v);
@@ -1340,7 +1361,8 @@ function planSync(trucks,ventas,fecha,opts){
     if(Object.keys(update).length) acciones.push({id:c.id,update,auto:tocado,movido:!!update.fecha});
   });
   const fechas=new Set([].concat(fecha));
-  const nuevasSO=ventas.ordenes.filter(v=>fechas.has(v.cosecha)&&!esPendienteVentas(v)&&!importadas.has(v.key)&&!reusadas.has(v.key));
+  // esLlaveVieja: si el puente aún es la versión anterior, no importar sus grupos mezclados "SO:SO1 ######".
+  const nuevasSO=ventas.ordenes.filter(v=>fechas.has(v.cosecha)&&!esLlaveVieja(v.key)&&!importadas.has(v.key)&&!reusadas.has(v.key));
   return {acciones,nuevasSO};
 }
 
@@ -1402,11 +1424,11 @@ async function revisarVentas(manual,forzar,importar){
 
 // Crea un camión por cada SO nuevo. El id sale del SO, así dos personas que actualizan a la vez no duplican camiones.
 async function importarNuevas(lista){
-  const orden=[...lista].filter(v=>!esPendienteVentas(v)).sort((a,b)=>a.cosecha.localeCompare(b.cosecha)||(a.prioridad||'zz').localeCompare(b.prioridad||'zz')||a.cliente.localeCompare(b.cliente));
+  const orden=[...lista].sort((a,b)=>a.cosecha.localeCompare(b.cosecha)||(a.prioridad||'zz').localeCompare(b.prioridad||'zz')||a.cliente.localeCompare(b.cliente));
   const base=Date.now(); let n=0;
   for(let i=0;i<orden.length;i++){
     const v=orden[i], o=ordenDesdeVentas(v);
-    const ref=col().doc('v_'+v.key.replace(/[^A-Za-z0-9]+/g,'_').slice(0,120));
+    const ref=col().doc(idDocVentas(v.key));
     const creado=await db.runTransaction(async tx=>{
       const d=await tx.get(ref); if(d.exists) return false;
       tx.set(ref,{fecha:v.cosecha,ordenes:[o],ventasKeys:[o.ventasKey],origen:'ventas',
@@ -1491,7 +1513,7 @@ function cerrarImportar(){ document.getElementById('ventas-modal').classList.add
 
 function renderImportar(){
   const fecha=document.getElementById('sup-fecha').value;
-  const delDia=VENTAS.ordenes.filter(v=>v.cosecha===fecha&&!esPendienteVentas(v))
+  const delDia=VENTAS.ordenes.filter(v=>v.cosecha===fecha)
     .sort((a,b)=>(a.prioridad||'zz').localeCompare(b.prioridad||'zz')||a.cliente.localeCompare(b.cliente));
   const enApp={};
   ventasWin.forEach(c=>(c.ordenes||[]).forEach(o=>{ const k=llaveOrden(o); if(k) enApp[k]=c; }));
@@ -1504,7 +1526,7 @@ function renderImportar(){
     return `<label class="vm-item${ya?' importado':''}">
       <input type="checkbox" class="vm-chk" value="${esc(v.key)}" ${ya?'disabled':''} onchange="actualizarSeleccion()"/>
       <div class="vm-main">
-        <div class="vm-title">${esc(v.cliente)} · SO ${esc(v.so)} <span class="vm-tag">${v.totalTarimas} tarimas</span>
+        <div class="vm-title">${esc(v.cliente)} · SO ${esc(v.so)}${esPendienteVentas(v)?' <span class="vm-tag">⏳ SO pendiente</span>':''} <span class="vm-tag">${v.totalTarimas} tarimas</span>
           ${v.prioridad?`<span class="vm-tag">${esc(v.prioridad)}</span>`:''}
           ${ya?`<span class="vm-tag ok">✓ Ya en la app${ya.fecha!==fecha?' ('+fmtCorta(ya.fecha)+')':''}${ya.origen!=='ventas'?' · manual':''}</span>`:''}</div>
         <div class="vm-meta">→ ${esc(v.destino||'–')} · entrega ${fmtCorta(v.entrega)}${v.po&&v.po!=='N/A'?' · PO '+esc(v.po):''}${v.tipoTarima?' · '+esc(v.tipoTarima):''}</div>
@@ -1647,7 +1669,7 @@ function gCell(c,k,sec,ed){
   const id=c.id, ords=ordsDe(c), o0=ords[0]||{};
   switch(k){
     case 'cliente': return ventasBadge(c)+esc(o0.cliente||'–')+(ords.length>1?` <span class="mas">+${ords.length-1}</span>`:'');
-    case 'so': return esc(ords.map(o=>o.qt).filter(Boolean).join(', ')||'–');
+    case 'so': return soTxtPanel(ords);
     case 'fecha': return fmtCorta(c.fecha);
     case 'despf': return fmtCorta(c.despachadoFecha||c.fecha);
     case 'producto': {
