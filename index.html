@@ -334,6 +334,11 @@ body{font-family:var(--font);background:var(--bg);color:var(--text);font-size:14
 .g-acc{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:10px;font-size:12px;color:var(--text2);}
 .g-acc select,.g-acc input[type="date"],.sec-date{height:32px;border:1px solid var(--border);border-radius:5px;padding:3px 6px;font-family:var(--font);font-size:12px;background:#fff;color:var(--text);}
 .g-acc .coment-in{flex:1;min-width:240px;height:32px;border:1px solid var(--border);border-radius:5px;padding:3px 8px;font-family:var(--font);font-size:12px;background:#fff;color:var(--text);}
+.g-acc .gps-in{flex:1 1 160px;min-width:0;height:32px;border:1px solid var(--border);border-radius:5px;padding:3px 8px;font-family:var(--font);font-size:12px;background:#fff;color:var(--text);}
+.gps-box{display:flex;flex:1;min-width:240px;gap:6px;align-items:center;flex-wrap:wrap;}
+.gps-open{flex:none;font-size:12px;font-weight:600;color:var(--blue,#1a56db);text-decoration:none;white-space:nowrap;border:1px solid var(--border);border-radius:5px;padding:5px 8px;background:#fff;}
+.gps-meta{width:100%;font-size:11px;color:var(--text3,#888);}
+.tag-gps{font-size:13px;text-decoration:none;margin-right:3px;}
 .sec-date{text-transform:none;letter-spacing:0;font-weight:400;}
 .sec-n{font-family:var(--mono);font-weight:500;color:var(--text2);background:var(--bg3);border-radius:10px;padding:0 7px;letter-spacing:0;}
 .fecha-btns{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
@@ -1714,7 +1719,10 @@ function gDetail(c,sec,ed){
     }
     acc+=`<button class="btn btn-danger btn-sm" onclick="gEliminar('${id}')">Eliminar camión</button>`;
     acc+=`<input type="text" class="coment-in" placeholder="💬 Agregar comentario (aduana, chofer, etc.)" value="${esc(ords[0]?.comentario||'')}" onchange="updOF('${id}',0,'comentario',this.value)"/>`;
+    acc+=gpsBox(c,true);
     h+=`<div class="g-acc">${acc}</div>`;
+  } else if(c.linkGps){
+    h+=`<div class="g-acc">${gpsBox(c,false)}</div>`;
   }
   return h;
 }
@@ -1725,6 +1733,7 @@ function gTruckHtml(c,sec,ed){
   let h=`<tr class="g-row${open?' g-open':''}${pr?' g-'+pr.nivel:''}"${pr?` data-urg="1"`:''}>`+cols.map(k=>{
     let extra='';
     if(k==='destino'&&pr) extra=`<span class="tag-urg ${pr.nivel}" title="${esc(pr.texto)}">${pr.nivel==='tarde'?'⚠ Tarde':'⚡ Urgente'}</span>`;
+    if(k==='cruce'&&c.linkGps&&!c.cruceListo) extra=`<a class="tag-gps" href="${esc(c.linkGps)}" target="_blank" rel="noopener" title="Abrir GPS del viaje" onclick="event.stopPropagation()">📍</a>`;
     if(k==='destino'&&c.ventasAviso?.fuera) extra+='<span class="tag-fuera" title="Este SO ya no aparece en la hoja de ventas">No está en programa</span>';
     return `<td class="${gCls(k,sec)}">${gCell(c,k,sec,ed)}${extra}</td>`;
   }).join('')+'</tr>';
@@ -1968,6 +1977,27 @@ document.addEventListener('click',gPopClose);
 document.addEventListener('scroll',e=>{ if(POP&&!POP.contains(e.target)) gPopClose(); },true);
 
 function gToggle(sec,id){ const k=sec+':'+id; if(GOPEN.has(k)) GOPEN.delete(k); else GOPEN.add(k); gRender(); }
+// ── Link GPS del viaje (Samsara, Geotab, etc.). Lo pegan a mano; más adelante el robot de cruce lo leerá.
+function gpsBox(c,ed){
+  const l=c.linkGps||'';
+  const abrir=l?`<a class="gps-open" href="${esc(l)}" target="_blank" rel="noopener">📍 Abrir GPS ↗</a>`:'';
+  const meta=l&&c.linkGpsAt?`<div class="gps-meta">Link pegado ${esc(fmtGpsAt(c.linkGpsAt))}${c.linkGpsPor?' por '+esc(c.linkGpsPor.split('@')[0]):''}</div>`:'';
+  if(!ed) return `<div class="gps-box">${abrir}${meta}</div>`;
+  return `<div class="gps-box"><input type="url" inputmode="url" class="gps-in" placeholder="📍 Link GPS (pegar link del viaje)" value="${esc(l)}" onchange="gSetGps('${c.id}',this)"/>${abrir}${meta}</div>`;
+}
+function fmtGpsAt(iso){
+  const d=new Date(iso); if(isNaN(d)) return '';
+  return d.toLocaleString('es-MX',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'});
+}
+async function gSetGps(id,el){
+  el.blur();
+  const v=String(el.value||'').trim();
+  if(v&&!/^https?:\/\/\S+$/i.test(v)){ toast('Ese texto no parece un link (debe empezar con http)','error'); gRender(); return; }
+  const c=TRK[id]; if(c&&(c.linkGps||'')===v) return;
+  const u=v?{linkGps:v,linkGpsAt:new Date().toISOString(),linkGpsPor:miEmail(),linkGpsEstado:''}
+           :{linkGps:'',linkGpsAt:'',linkGpsPor:'',linkGpsEstado:''};
+  if(await gUpd(id,u)) toast(v?'Link GPS guardado':'Link GPS quitado');
+}
 function gSet(id,campo,el){ el.blur(); gUpd(id,{[campo]:String(el.value||'').trim()}); }
 function gSetHora(id,campo,el){ gUpd(id,{[campo]:el.value||''}); }
 function gEstatus(id,el){ el.blur(); const v=el.value; gUpd(id,{estatusCarga:v,horaCargado:v==='Cargado'?hhmm():''}); }
