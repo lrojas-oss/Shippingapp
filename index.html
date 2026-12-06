@@ -352,6 +352,43 @@ body{font-family:var(--font);background:var(--bg);color:var(--text);font-size:14
 ::-webkit-scrollbar-track{background:transparent;}
 ::-webkit-scrollbar-thumb{background:var(--border2);border-radius:3px;}
 @media(max-width:500px){.camiones-list,.dash-section{padding:.75rem;}.sup-toolbar,.dashboard-toolbar,.app-header{padding:.5rem .75rem;}.kpi-grid{padding:.75rem .75rem .25rem;}}
+/* ── PERFIL DESPACHO (vista para celular) ── */
+.badge-desp{background:var(--amber-bg);color:var(--amber);}
+#despacho-screen .d-wrap{max-width:720px;margin:0 auto;padding:.5rem .75rem 2rem;}
+.d-sec-t{font-size:13px;font-weight:600;color:var(--text2);margin:1rem 0 .45rem;display:flex;gap:6px;align-items:center;}
+.d-vacio{font-size:13px;color:var(--text3);padding:10px 2px;}
+.d-card{background:var(--bg2);border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:8px;}
+.d-card.d-nolisto{background:#fbfaf8;}
+.d-card.d-hecho{background:var(--gray-bg);}
+.d-top{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;}
+.d-cli{font-weight:600;font-size:15px;}
+.d-so{font-family:var(--mono);font-size:13px;color:var(--text2);}
+.d-pill{margin-left:auto;font-size:11px;border-radius:10px;padding:1px 8px;background:var(--bg3);color:var(--text2);white-space:nowrap;}
+.d-pill.d-listo{background:var(--green-bg);color:var(--green);font-weight:600;}
+.d-pill.d-ok{background:var(--blue-bg);color:var(--blue);font-weight:600;}
+.d-atras{font-size:11px;border-radius:10px;padding:1px 7px;background:var(--amber-bg);color:var(--amber);}
+.d-bot{display:flex;align-items:center;gap:8px;margin-top:6px;}
+.d-datos{display:flex;gap:4px 14px;flex-wrap:wrap;font-size:13px;flex:1;min-width:0;}
+.d-datos small{color:var(--text3);font-size:11px;}
+.d-btn{padding:9px 16px;font-size:14px;font-weight:600;flex:none;}
+#desp-modal .modal-box{max-width:520px;padding:1.1rem;}
+#desp-modal .modal-field select,#desp-modal .modal-field textarea{width:100%;border:1px solid var(--border);border-radius:var(--radius);padding:8px 10px;font-size:14px;font-family:var(--font);background:var(--bg);color:var(--text);}
+#desp-modal .modal-field input{font-size:14px;}
+#desp-modal .modal-field textarea{font-family:var(--mono);font-size:13px;min-height:150px;resize:vertical;}
+#desp-modal .d-fila{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+.d-info{font-size:13px;color:var(--text2);margin-bottom:.75rem;line-height:1.5;}
+.d-aviso{font-size:12px;color:var(--amber);background:var(--amber-bg);border-radius:var(--radius);padding:6px 10px;margin-bottom:.75rem;}
+.d-fbtns{display:flex;gap:8px;flex-wrap:wrap;}
+.d-fbtns .btn{padding:8px 12px;}
+.d-fotos{display:grid;grid-template-columns:repeat(auto-fill,minmax(74px,1fr));gap:6px;margin-top:8px;}
+.d-fotos:empty{display:none;}
+.d-foto{position:relative;aspect-ratio:1;border-radius:6px;overflow:hidden;background:var(--bg3);}
+.d-foto img{width:100%;height:100%;object-fit:cover;display:block;}
+.d-foto button{position:absolute;top:3px;right:3px;background:rgba(0,0,0,.6);color:#fff;border:none;border-radius:50%;width:24px;height:24px;font-size:13px;line-height:24px;cursor:pointer;padding:0;}
+.d-fnota{font-size:11px;color:var(--text3);margin-top:4px;}
+#desp-modal .modal-actions{position:sticky;bottom:-1.1rem;background:var(--bg2);padding:10px 0 4px;margin-top:.75rem;}
+#desp-modal .modal-actions .btn{padding:10px 16px;font-size:14px;}
+@media(max-width:480px){#despacho-screen .header-date{display:none;}#despacho-screen .app-header{padding:.5rem .75rem;}}
 </style>
 </head>
 <body>
@@ -417,6 +454,7 @@ body{font-family:var(--font);background:var(--bg);color:var(--text);font-size:14
       </div>
       <div id="role-cards-box" class="hidden" style="text-align:center">
         <button class="btn btn-primary" onclick="enterAs('gerente')" style="width:100%;justify-content:center;padding:12px;font-size:15px">Abrir panel de embarques</button>
+        <button class="btn btn-outline hidden" id="btn-desp-login" onclick="enterAs('despacho')" style="width:100%;justify-content:center;padding:11px;font-size:15px;margin-top:.5rem">🚚 Perfil despacho</button>
         <div id="login-rol" style="margin-top:.6rem;font-size:12px;color:var(--text2)"></div>
         <div id="link-sup" class="hidden" style="margin-top:.6rem;font-size:12px"><a href="#" style="color:var(--text3)" onclick="enterAs('supervisor');return false">Abrir la vista de supervisor (anterior)</a></div>
         <div style="margin-top:.75rem;font-size:12px;color:var(--text3)">
@@ -512,6 +550,7 @@ body{font-family:var(--font);background:var(--bg);color:var(--text);font-size:14
     <button class="btn btn-primary btn-sm" onclick="panelActualizar()" title="Lee la hoja de ventas (ayer, hoy y mañana)">↻ Actualizar</button>
     <button class="btn btn-outline btn-sm" onclick="exportCSV()">↓ Excel / CSV</button>
     <button class="btn btn-outline btn-sm solo-ed hidden" onclick="abrirManual()">+ Camión manual</button>
+    <button class="btn btn-outline btn-sm solo-ed hidden" onclick="irDespacho()">🚚 Perfil despacho</button>
     <button class="btn btn-outline btn-sm solo-admin hidden" onclick="abrirUsuarios()">👥 Usuarios</button>
     <span id="pan-status" style="font-size:11px;color:var(--text3);margin-left:auto"></span>
   </div>
@@ -554,6 +593,51 @@ body{font-family:var(--font);background:var(--bg);color:var(--text);font-size:14
   <div class="dash-section">
     <div class="dash-section-title">Detalle por transportista</div>
     <div class="transport-detail-grid" id="transport-detail-grid"><span style="color:var(--text3);font-size:13px">–</span></div>
+  </div>
+</div>
+
+<!-- PERFIL DESPACHO (celular) -->
+<div class="screen" id="despacho-screen">
+  <div class="app-header">
+    <div class="header-left">
+      <div class="header-logo">HTM <span>SHIPPING</span></div>
+      <div class="header-badge badge-desp">DESPACHO</div>
+    </div>
+    <div style="display:flex;align-items:center;gap:6px">
+      <div class="header-date" id="desp-date"></div>
+      <button class="btn btn-outline btn-sm" onclick="irPanel()" title="Volver al panel completo">Panel</button>
+      <button class="btn-logout" onclick="cambiarRol()">Salir</button>
+    </div>
+  </div>
+  <div class="d-wrap" id="d-lista"></div>
+</div>
+
+<div class="modal-overlay hidden" id="desp-modal">
+  <div class="modal-box">
+    <div class="modal-title" id="dm-titulo">Despachar</div>
+    <div class="d-info" id="dm-info"></div>
+    <div class="d-aviso hidden" id="dm-aviso"></div>
+    <div class="modal-field"><label>Transportista</label><select id="dm-transp" onchange="dMsgAuto()"></select></div>
+    <div class="d-fila">
+      <div class="modal-field"><label>Caja (trailer)</label><input type="text" id="dm-caja" oninput="dMsgAuto()" autocomplete="off"/></div>
+      <div class="modal-field"><label>Truck</label><input type="text" id="dm-truck" oninput="dMsgAuto()" autocomplete="off"/></div>
+    </div>
+    <div class="modal-field"><label>Link GPS (opcional)</label><input type="url" inputmode="url" id="dm-gps" placeholder="Pegar link del viaje" autocomplete="off"/></div>
+    <div class="modal-field"><label>Fotos</label>
+      <div class="d-fbtns">
+        <button class="btn btn-outline" onclick="document.getElementById('dm-cam').click()">📷 Tomar foto</button>
+        <button class="btn btn-outline" onclick="document.getElementById('dm-gal').click()">🖼 Galería</button>
+      </div>
+      <input type="file" id="dm-cam" accept="image/*" capture="environment" class="hidden" onchange="dAddFotos(this)"/>
+      <input type="file" id="dm-gal" accept="image/*" multiple class="hidden" onchange="dAddFotos(this)"/>
+      <div class="d-fotos" id="dm-fotos"></div>
+      <div class="d-fnota" id="dm-fnota">Las fotos no se guardan en la app: solo se usan para compartir y se borran al cerrar.</div>
+    </div>
+    <div class="modal-field"><label>Mensaje para WhatsApp</label><textarea id="dm-msg" oninput="if(DM)DM.msgEdit=true"></textarea></div>
+    <div class="modal-actions">
+      <button class="btn btn-outline" onclick="dCerrar()">Cerrar</button>
+      <button class="btn btn-primary" id="dm-enviar" onclick="dEnviar()">Despachar y compartir</button>
+    </div>
   </div>
 </div>
 
@@ -670,6 +754,7 @@ function pintarLogin(){
   const ed=puedeEditar();
   const r=document.getElementById('login-rol'); if(r) r.textContent=ed?(esAdmin()?'Tu usuario: administrador':'Tu usuario: puede editar'):'Tu usuario: solo lectura';
   const l=document.getElementById('link-sup'); if(l) l.classList.toggle('hidden',!ed);
+  const bd=document.getElementById('btn-desp-login'); if(bd) bd.classList.toggle('hidden',!ed);
 }
 function isStandalonePWA(){ return window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone; }
 function signInGoogle(){
@@ -720,10 +805,12 @@ async function loadCat(){
 // ── NAV ──
 async function enterAs(r){
   showLoad('Cargando catálogos...');
+  VISTA=r==='despacho'?'despacho':'panel';
+  if(r==='despacho') r='gerente';
   role=r;
   await loadCat();
   hideLoad();
-  showScr(r==='supervisor'?'supervisor-screen':'gerente-screen');
+  showScr(r==='supervisor'?'supervisor-screen':(VISTA==='despacho'?'despacho-screen':'gerente-screen'));
   setDateLabels();
   if(r==='supervisor'){
     document.getElementById('sup-fecha').value=today();
@@ -737,7 +824,7 @@ function logout(){ if(unsub){unsub();unsub=null;} openPanelId=null; role=null; s
 function showScr(id){ document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active')); document.getElementById(id).classList.add('active'); }
 function setDateLabels(){
   const s=new Date().toLocaleDateString('es-MX',{weekday:'short',day:'numeric',month:'short'});
-  ['sup-date','ger-date'].forEach(id=>{const e=document.getElementById(id);if(e)e.textContent=s;});
+  ['sup-date','ger-date','desp-date'].forEach(id=>{const e=document.getElementById(id);if(e)e.textContent=s;});
 }
 
 // ── SUPERVISOR ──
@@ -1135,6 +1222,7 @@ async function setEstatus(id,btn,val){
 function logout(){ cambiarRol(); }
 function cambiarRol(){
   if(unsub){unsub();unsub=null;}
+  dCerrar(); VISTA='panel';
   panelStop();
   openPanelId=null; role=null;
   showScr('login-screen');
@@ -1786,8 +1874,166 @@ function gFill(sec,list,ed,listo,pie){
   have.forEach(tb=>tb.remove());
 }
 
+// ══ PERFIL DESPACHO ══
+// Vista sencilla para celular. Usa los mismos datos en vivo del panel (WIN/DESP); solo cambia cómo se muestran.
+let VISTA='panel';
+let DM=null; // camión abierto en el formulario de despacho: {id, reenvio, fotos:[{file,url}], proc, msgEdit, tok}
+const D_EST_ORD={'Cargado':0,'Fuera de rampa':0,'Cargando':1,'En espera':2};
+function irDespacho(){ VISTA='despacho'; showScr('despacho-screen'); setDateLabels(); dRender(); }
+function irPanel(){ dCerrar(); VISTA='panel'; showScr('gerente-screen'); gRender(); }
+function dUniq(a){ return [...new Set(a.filter(Boolean))]; }
+function dRender(){
+  const box=document.getElementById('d-lista'); if(!box) return;
+  const ed=puedeEditar(), hoy=today();
+  TRK={}; DESP.forEach(c=>TRK[c.id]=c); WIN.forEach(c=>TRK[c.id]=c);
+  if(!winOk){ box.innerHTML='<div class="d-vacio">Cargando camiones…</div>'; return; }
+  const vivos=Object.values(TRK).filter(c=>!c.eliminado);
+  const est=c=>D_EST_ORD[c.estatusCarga||'En espera']??2;
+  const por=vivos.filter(c=>!c.despachado&&c.fecha<=hoy&&c.fecha>=addDays(hoy,-3))
+    .sort((a,b)=>est(a)-est(b)||(a.fecha||'').localeCompare(b.fecha||'')||(a.createdAt||'').localeCompare(b.createdAt||''));
+  const hechos=vivos.filter(c=>c.despachado&&(c.despachadoFecha||c.fecha)===hoy)
+    .sort((a,b)=>to24(b.horaDespacho||'').localeCompare(to24(a.horaDespacho||'')));
+  const listos=por.filter(c=>est(c)===0).length;
+  box.innerHTML=
+    `<div class="d-sec-t">Por despachar <span class="sec-n">${por.length}${listos&&listos<por.length?' · '+listos+' cargados':''}</span></div>`+
+    (por.length?por.map(c=>dCard(c,ed,false,hoy)).join(''):'<div class="d-vacio">No hay camiones pendientes de despacho.</div>')+
+    `<div class="d-sec-t">Despachados hoy <span class="sec-n">${hechos.length}</span></div>`+
+    (hechos.length?hechos.map(c=>dCard(c,ed,true,hoy)).join(''):'<div class="d-vacio">Todavía no hay despachos hoy.</div>');
+}
+function dCard(c,ed,hecho,hoy){
+  const ords=ordsDe(c);
+  const cli=dUniq(ords.map(o=>o.cliente)).join(' / ')||'–';
+  const so=dUniq(ords.map(o=>o.qt)).join(', ')||'–';
+  const est=c.estatusCarga||'En espera', listo=est==='Cargado'||est==='Fuera de rampa';
+  const pill=hecho?`<span class="d-pill d-ok">✓ ${esc(to24(c.horaDespacho||'')||'Despachado')}</span>`
+                  :`<span class="d-pill${listo?' d-listo':''}">${esc(est)}</span>`;
+  const atras=!hecho&&c.fecha<hoy?`<span class="d-atras" title="Fecha de carga">${c.fecha===addDays(hoy,-1)?'Ayer':fmtCorta(c.fecha)}</span>`:'';
+  const btn=!ed?'':hecho?`<button class="btn btn-outline btn-sm" onclick="dAbrir('${c.id}',true)">Reenviar</button>`
+                        :`<button class="btn btn-primary d-btn" onclick="dAbrir('${c.id}',false)">Despachar</button>`;
+  const dato=(l,v)=>`<span><small>${l}</small> ${esc(v||'–')}</span>`;
+  return `<div class="d-card${hecho?' d-hecho':''}${!hecho&&!listo?' d-nolisto':''}">
+    <div class="d-top"><span class="d-cli">${esc(cli)}</span><span class="d-so">SO ${esc(so)}</span>${atras}${pill}</div>
+    <div class="d-bot"><div class="d-datos">${dato('Transp.',c.transportista)}${dato('Caja',c.ecoBox)}${dato('Truck',c.ecoTruck)}</div>${btn}</div>
+  </div>`;
+}
+function dAbrir(id,reenvio){
+  const c=TRK[id]; if(!c) return;
+  dCerrar();
+  DM={id,reenvio:!!reenvio,fotos:[],proc:0,msgEdit:false,tok:Date.now()+Math.random()};
+  const ords=ordsDe(c);
+  const so=dUniq(ords.map(o=>o.qt)).join(', ')||'–';
+  const prods=dUniq(ords.flatMap(o=>(o.productos||[]).map(p=>p.producto)));
+  const tar=ords.flatMap(o=>o.productos||[]).reduce((t,p)=>t+(parseFloat(p.tarimas)||0),0);
+  document.getElementById('dm-titulo').textContent=(reenvio?'Reenviar reporte · SO ':'Despachar SO ')+so;
+  document.getElementById('dm-info').innerHTML=`<b>${esc(dUniq(ords.map(o=>o.cliente)).join(' / ')||'–')}</b> · ${esc(dUniq(ords.map(o=>o.destino)).join(' / ')||'–')}<br>${esc(prods.join(' / ')||'–')}${tar?` · ${tar} tarimas`:''}`;
+  const est=c.estatusCarga||'En espera', av=document.getElementById('dm-aviso');
+  const noListo=!reenvio&&est!=='Cargado'&&est!=='Fuera de rampa';
+  av.textContent=noListo?`Ojo: este camión está como "${est}", todavía no se marca Cargado.`:'';
+  av.classList.toggle('hidden',!noListo);
+  document.getElementById('dm-transp').innerHTML=`<option value="">Sin asignar</option>`+
+    withVal(CAT.transportistas,c.transportista).map(t=>`<option value="${esc(t)}"${t===c.transportista?' selected':''}>${esc(t)}</option>`).join('');
+  document.getElementById('dm-caja').value=c.ecoBox||'';
+  document.getElementById('dm-truck').value=c.ecoTruck||'';
+  document.getElementById('dm-gps').value=c.linkGps||'';
+  dMsgAuto(true);
+  dFotosRender(); dBtnLbl();
+  document.getElementById('desp-modal').classList.remove('hidden');
+}
+function dVals(){
+  const g=id=>String(document.getElementById(id).value||'').trim();
+  return {transp:g('dm-transp'),caja:g('dm-caja'),truck:g('dm-truck'),gps:g('dm-gps')};
+}
+// Mismo formato que el reporte que hoy se manda al grupo: SO, cliente, producto, destino, truck, trailer, transportista.
+function dMsg(c,v){
+  const ords=ordsDe(c);
+  return [
+    dUniq(ords.map(o=>o.qt)).join(' / '),
+    dUniq(ords.map(o=>o.cliente)).join(' / '),
+    dUniq(ords.flatMap(o=>(o.productos||[]).map(p=>p.producto))).join(' / '),
+    dUniq(ords.map(o=>o.destino)).join(' / '),
+    v.truck?'Truck '+v.truck:'',
+    v.caja?'Trailer '+v.caja:'',
+    v.transp
+  ].filter(Boolean).join('\n');
+}
+function dMsgAuto(forzar){
+  if(!DM) return; if(DM.msgEdit&&!forzar) return;
+  const c=TRK[DM.id]; if(!c) return;
+  document.getElementById('dm-msg').value=dMsg(c,dVals());
+}
+function dBtnLbl(){
+  const b=document.getElementById('dm-enviar'); if(!b||!DM) return;
+  b.textContent=DM.proc>0?'Procesando fotos…':(DM.reenvio?'Compartir':'Despachar y compartir');
+  b.disabled=DM.proc>0;
+}
+async function dComprimir(file){
+  // Reduce la foto (máx. 1600 px, JPG) para que WhatsApp la mande rápido. Si algo falla, se usa la original.
+  try{
+    const url=URL.createObjectURL(file);
+    const img=await new Promise((ok,no)=>{ const i=new Image(); i.onload=()=>ok(i); i.onerror=no; i.src=url; });
+    const M=1600, k=Math.min(1,M/Math.max(img.naturalWidth,img.naturalHeight));
+    const cv=document.createElement('canvas'); cv.width=Math.round(img.naturalWidth*k); cv.height=Math.round(img.naturalHeight*k);
+    cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height); URL.revokeObjectURL(url);
+    const blob=await new Promise(r=>cv.toBlob(r,'image/jpeg',0.82));
+    if(!blob) return file;
+    return new File([blob],(file.name||'foto').replace(/\.[^.]+$/,'')+'.jpg',{type:'image/jpeg',lastModified:Date.now()});
+  }catch(e){ return file; }
+}
+function dAddFotos(inp){
+  if(!DM){ inp.value=''; return; }
+  const tok=DM.tok, files=[...(inp.files||[])]; inp.value='';
+  files.forEach(f=>{
+    DM.proc++; dBtnLbl();
+    dComprimir(f).then(nf=>{ if(DM&&DM.tok===tok) DM.fotos.push({file:nf,url:URL.createObjectURL(nf)}); })
+      .finally(()=>{ if(DM&&DM.tok===tok){ DM.proc--; dFotosRender(); dBtnLbl(); } });
+  });
+}
+function dFotosRender(){
+  const el=document.getElementById('dm-fotos'); if(!el) return;
+  el.innerHTML=DM?DM.fotos.map((f,i)=>`<div class="d-foto"><img src="${f.url}" alt=""/><button onclick="dQuitarFoto(${i})" title="Quitar">✕</button></div>`).join(''):'';
+}
+function dQuitarFoto(i){ if(!DM) return; const f=DM.fotos.splice(i,1)[0]; if(f) URL.revokeObjectURL(f.url); dFotosRender(); }
+function dCerrar(){
+  if(DM) DM.fotos.forEach(f=>URL.revokeObjectURL(f.url));
+  DM=null;
+  const m=document.getElementById('desp-modal'); if(m) m.classList.add('hidden');
+  const f=document.getElementById('dm-fotos'); if(f) f.innerHTML='';
+}
+function dEnviar(){
+  if(!DM) return; const c=TRK[DM.id]; if(!c) return;
+  if(DM.proc>0){ toast('Espera a que terminen de cargar las fotos'); return; }
+  const v=dVals(), txt=document.getElementById('dm-msg').value.trim(), files=DM.fotos.map(f=>f.file);
+  if(v.gps&&!/^https?:\/\/\S+$/i.test(v.gps)){ toast('El link GPS no parece un link (debe empezar con http)','error'); return; }
+  // 1) Guardar. No se espera la respuesta antes de compartir: el navegador solo deja abrir "Compartir" justo al tocar el botón.
+  const u={};
+  if(v.transp!==(c.transportista||'')) u.transportista=v.transp;
+  if(v.caja!==(c.ecoBox||'')) u.ecoBox=v.caja;
+  if(v.truck!==(c.ecoTruck||'')) u.ecoTruck=v.truck;
+  if(v.gps!==(c.linkGps||'')) Object.assign(u,v.gps?{linkGps:v.gps,linkGpsAt:new Date().toISOString(),linkGpsPor:miEmail(),linkGpsEstado:''}:{linkGps:'',linkGpsAt:'',linkGpsPor:'',linkGpsEstado:''});
+  const nuevo=!DM.reenvio&&!c.despachado;
+  if(nuevo) Object.assign(u,{despachado:true,horaDespacho:hhmm(),despachadoFecha:today(),despachadoPor:miEmail()});
+  if(Object.keys(u).length){
+    if(!puedeEditar()){ toast('Tu usuario es de solo lectura','error'); return; }
+    gUpd(DM.id,u).then(ok=>{ if(ok&&nuevo) toast('Despachado ✓','success'); });
+  }
+  DM.reenvio=true; dBtnLbl();
+  // 2) Copiar el texto, por si WhatsApp no lo pega junto con las fotos.
+  try{ if(navigator.clipboard&&txt) navigator.clipboard.writeText(txt).catch(()=>{}); }catch(e){}
+  // 3) Abrir "Compartir" del teléfono.
+  let data=null;
+  if(files.length&&navigator.canShare&&navigator.canShare({files})) data={files,text:txt};
+  else if(navigator.share) data={text:txt};
+  if(!data){ toast('Este dispositivo no permite compartir directo: el texto quedó copiado, pégalo en WhatsApp.'); return; }
+  if(files.length&&!data.files) toast('Este dispositivo no comparte fotos desde la app: adjúntalas desde la galería en WhatsApp.');
+  navigator.share(data).then(()=>dCerrar()).catch(e=>{
+    if(e&&e.name==='AbortError') toast('No se compartió. Toca "Compartir" para intentarlo de nuevo.');
+    else toast('No se pudo compartir: '+(e&&e.message||e),'error');
+  });
+}
+
 function gRender(){
   if(role!=='gerente'||!panelDia) return;
+  if(VISTA==='despacho'){ dRender(); return; }
   const ed=puedeEditar(), hoy=today(), ayer=yesterday(), man=manFecha();
   document.querySelectorAll('#gerente-screen .solo-ed').forEach(e=>e.classList.toggle('hidden',!ed));
   document.querySelectorAll('#gerente-screen .solo-admin').forEach(e=>e.classList.toggle('hidden',!esAdmin()));
