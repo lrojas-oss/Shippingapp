@@ -1487,7 +1487,7 @@ function planSync(trucks,ventas,fecha,opts){
 // SO, hora, truck y caja. Aquí se aplican al camión con la sesión de quien tenga la app abierta (solo editores).
 // Reglas (Luis, 6-dic-2026): marca Facturado con la hora del correo; un correo repetido solo actualiza la hora;
 // truck y caja se sobrescriben con cada correo (el transportista a veces cambia la unidad).
-const FACT_URL_DEFAULT='';
+const FACT_URL_DEFAULT='https://script.google.com/macros/s/AKfycbzT7Ql6iTSjwgTGocpxeSXvP8Y3Mjf0hX8xliYdbPW8PYHYi0WwlX5YLGiydFtHmI-grQ/exec';
 const FACT_POLL_MS=5*60*1000;
 let factBusy=false, FACT_AT=0;
 function factUrl(){ return (CFG.factUrl||FACT_URL_DEFAULT||'').trim(); }
