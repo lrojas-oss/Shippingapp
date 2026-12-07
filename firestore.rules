@@ -32,6 +32,10 @@ service cloud.firestore {
     match /programas_prueba/{id} {
       allow write: if isEditor();
     }
+    // Avisos push: cada quien guarda o quita la suscripción de su dispositivo (también los de solo lectura)
+    match /suscripciones/{id} {
+      allow write: if isCompanyUser();
+    }
     // Solo administradores cambian la lista de usuarios
     match /config/{id} {
       allow write: if isAdmin();

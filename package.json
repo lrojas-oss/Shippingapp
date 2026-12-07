@@ -1,0 +1,8 @@
+{
+  "name": "shippingapp",
+  "private": true,
+  "description": "Harvest Tek México — Shipping app. index.html estático + función /api/notificar (avisos push).",
+  "dependencies": {
+    "web-push": "3.6.7"
+  }
+}

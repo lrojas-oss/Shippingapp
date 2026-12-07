@@ -409,6 +409,14 @@ body{font-family:var(--font);background:var(--bg);color:var(--text);font-size:14
 .cam-flash.on{opacity:.8;transition:none;}
 .cam-flash{transition:opacity .25s;}
 .cam-msg{color:#fff;font-size:14px;text-align:center;padding:1rem;margin:auto;}
+
+/* ── Avisos (push) ── */
+#avisos-modal .modal-box{max-width:460px;}
+.av-p{font-size:14px;line-height:1.5;margin:0 0 .75rem;color:var(--text);}
+.av-ol{font-size:14px;line-height:1.6;margin:0 0 .5rem 1.1rem;padding:0;}
+.av-chk{display:flex;gap:8px;align-items:flex-start;font-size:14px;margin:.5rem 0;cursor:pointer;}
+.av-chk input{margin-top:3px;width:18px;height:18px;flex:none;}
+.av-chk small{color:var(--text3);font-size:12px;}
 </style>
 </head>
 <body>
@@ -573,6 +581,7 @@ body{font-family:var(--font);background:var(--bg);color:var(--text);font-size:14
     <button class="btn btn-outline btn-sm" onclick="exportCSV()">↓ Excel / CSV</button>
     <button class="btn btn-outline btn-sm solo-ed hidden" onclick="abrirManual()">+ Camión manual</button>
     <button class="btn btn-outline btn-sm solo-ed hidden" onclick="irDespacho()">🚚 Perfil despacho</button>
+    <button class="btn btn-outline btn-sm" onclick="abrirAvisos()" title="Avisos en este dispositivo cuando se despacha o cruza un camión">🔔 Avisos</button>
     <button class="btn btn-outline btn-sm solo-admin hidden" onclick="abrirUsuarios()">👥 Usuarios</button>
     <span id="pan-status" style="font-size:11px;color:var(--text3);margin-left:auto"></span>
   </div>
@@ -634,11 +643,19 @@ body{font-family:var(--font);background:var(--bg);color:var(--text);font-size:14
     </div>
     <div style="display:flex;align-items:center;gap:6px">
       <div class="header-date" id="desp-date"></div>
+      <button class="btn btn-outline btn-sm" onclick="abrirAvisos()" title="Avisos en este dispositivo">🔔</button>
       <button class="btn btn-outline btn-sm" onclick="irPanel()" title="Volver al panel completo">Panel</button>
       <button class="btn-logout" onclick="cambiarRol()">Salir</button>
     </div>
   </div>
   <div class="d-wrap" id="d-lista"></div>
+</div>
+
+<div class="modal-overlay hidden" id="avisos-modal">
+  <div class="modal-box">
+    <div class="modal-title">🔔 Avisos en este dispositivo</div>
+    <div id="av-body"></div>
+  </div>
 </div>
 
 <div class="modal-overlay hidden" id="desp-modal">
@@ -1600,7 +1617,7 @@ async function revisarGps(manual){
           tx.update(ref,{cruceListo:true,horaCruce:horaDe(p.t||ahora),cruceAuto:true,linkGpsEstado:'ok',gpsUlt:ult});
           return true;
         }).catch(e=>{ console.warn('cruce',c.id,e); return false; });
-        if(marco) cruzaron.push(c);
+        if(marco) cruzaron.push({...c,cruceListo:true,horaCruce:horaDe(p.t||ahora)});
       } else if(ev.estado!==(c.linkGpsEstado||'')){
         try{ await col().doc(c.id).update({linkGpsEstado:ev.estado,gpsUlt:ult}); }catch(e){ console.warn('gps',c.id,e); }
       }
@@ -1613,6 +1630,130 @@ async function revisarGps(manual){
     if(manual) toast('No se pudo revisar el GPS: '+e.message,'error');
   }
   gpsBusy=false;
+}
+
+// ══ AVISOS (notificaciones push) ══
+// Cada quien los activa en su dispositivo (botón 🔔 Avisos). La suscripción se guarda en Firestore (colección
+// "suscripciones") y quien marca un despacho o el robot que detecta un cruce manda el aviso con /api/notificar.
+const VAPID_PUBLICA='BDLNrRIxjTMj9GTUzOMvDAdcj5_bmN52csNggElfLipM80fiOxBxq0lVPWWxkAaruswvohntaeRDcDWbMzhPtNo';
+const AV_COL='suscripciones';
+let AV_SUB=null, AV_DOC=null; // suscripción de este dispositivo y su documento
+function avSoportado(){ return 'serviceWorker' in navigator && 'PushManager' in window && typeof Notification!=='undefined'; }
+function avEsIOS(){ return /iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1); }
+function avStandalone(){ return (window.matchMedia&&matchMedia('(display-mode: standalone)').matches)||navigator.standalone===true; }
+function avB64(b){ const p='='.repeat((4-b.length%4)%4); const s=atob((b+p).replace(/-/g,'+').replace(/_/g,'/')); return Uint8Array.from([...s].map(c=>c.charCodeAt(0))); }
+async function avId(endpoint){
+  const h=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(endpoint));
+  return 'd_'+[...new Uint8Array(h)].slice(0,16).map(x=>x.toString(16).padStart(2,'0')).join('');
+}
+function avDispositivo(){
+  const u=navigator.userAgent;
+  const so=/iPhone|iPad|iPod/.test(u)?'iPhone/iPad':/Android/.test(u)?'Android':/Windows/.test(u)?'Windows':/Mac/.test(u)?'Mac':'Otro';
+  const nav=/Edg\//.test(u)?'Edge':/CriOS|Chrome\//.test(u)?'Chrome':/Firefox|FxiOS/.test(u)?'Firefox':/Safari/.test(u)?'Safari':'';
+  return so+(nav?' · '+nav:'')+(avStandalone()?' (app)':'');
+}
+async function avEstado(){
+  AV_SUB=null; AV_DOC=null;
+  if(!avSoportado()) return;
+  const reg=await navigator.serviceWorker.ready;
+  AV_SUB=await reg.pushManager.getSubscription();
+  if(AV_SUB&&db){ try{ const d=await db.collection(AV_COL).doc(await avId(AV_SUB.endpoint)).get(); AV_DOC=d.exists?{id:d.id,...d.data()}:null; }catch(e){} }
+}
+async function abrirAvisos(){
+  const m=document.getElementById('avisos-modal'), b=document.getElementById('av-body');
+  b.innerHTML='<div class="d-vacio">Revisando este dispositivo…</div>';
+  m.classList.remove('hidden');
+  try{ await avEstado(); }catch(e){ console.warn(e); }
+  avRender();
+}
+function cerrarAvisos(){ document.getElementById('avisos-modal').classList.add('hidden'); }
+function avRender(){
+  const b=document.getElementById('av-body');
+  if(!avSoportado()){
+    b.innerHTML=avEsIOS()&&!avStandalone()
+      ?`<p class="av-p">En iPhone los avisos solo funcionan con la app <b>agregada a la pantalla de inicio</b> (iOS 16.4 o más nuevo):</p>
+         <ol class="av-ol"><li>Abre la app en <b>Safari</b>.</li><li>Toca <b>Compartir</b> (cuadro con flecha) → <b>Agregar a inicio</b>.</li><li>Abre la app desde el ícono nuevo, entra con tu cuenta y vuelve a tocar <b>🔔 Avisos</b>.</li></ol>`
+      :'<p class="av-p">Este navegador no permite avisos. Prueba con Chrome o Edge (computadora o Android), o con la app agregada a inicio en iPhone.</p>';
+    return;
+  }
+  if(Notification.permission==='denied'){
+    b.innerHTML='<p class="av-p">Los avisos están <b>bloqueados</b> para esta página en este dispositivo. Actívalos en la configuración del navegador (permisos del sitio → Notificaciones → Permitir) y vuelve a abrir esta ventana.</p>';
+    return;
+  }
+  const ev=(AV_DOC&&AV_DOC.eventos)||{despacho:true,cruce:true};
+  const activo=!!(AV_SUB&&AV_DOC);
+  b.innerHTML=`<p class="av-p">${activo?'✅ Avisos <b>activos</b> en este dispositivo ('+esc(AV_DOC.dispositivo||avDispositivo())+').':'Recibe un aviso en este dispositivo, aunque la app esté cerrada, cuando:'}</p>
+    <label class="av-chk"><input type="checkbox" id="av-desp" ${ev.despacho!==false?'checked':''} ${activo?'onchange="avGuardarEventos()"':''}/> 🚚 Se despacha un camión <small>(no te avisa de los que despachas tú)</small></label>
+    <label class="av-chk"><input type="checkbox" id="av-cruce" ${ev.cruce!==false?'checked':''} ${activo?'onchange="avGuardarEventos()"':''}/> 🛰 Un camión cruza la frontera</label>
+    <div class="modal-actions" style="flex-wrap:wrap">
+      ${activo?'<button class="btn btn-outline" onclick="avDesactivar()">Desactivar aquí</button><button class="btn btn-outline" onclick="avProbar()">Probar aviso</button>':''}
+      <button class="btn btn-outline" onclick="cerrarAvisos()">Cerrar</button>
+      ${activo?'':'<button class="btn btn-primary" onclick="avActivar()">Activar avisos aquí</button>'}
+    </div>`;
+}
+function avEventosUI(){ return {despacho:!!document.getElementById('av-desp')?.checked,cruce:!!document.getElementById('av-cruce')?.checked}; }
+async function avActivar(){
+  try{
+    const perm=await Notification.requestPermission();
+    if(perm!=='granted'){ avRender(); toast('No se dieron permisos de avisos','error'); return; }
+    const reg=await navigator.serviceWorker.ready;
+    let sub=await reg.pushManager.getSubscription();
+    if(!sub) sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:avB64(VAPID_PUBLICA)});
+    const id=await avId(sub.endpoint);
+    const datos={sub:sub.toJSON(),email:miEmail(),eventos:avEventosUI(),dispositivo:avDispositivo(),actualizado:new Date().toISOString()};
+    await db.collection(AV_COL).doc(id).set(datos,{merge:true});
+    AV_SUB=sub; AV_DOC={id,...datos};
+    toast('Avisos activados en este dispositivo','success');
+    avRender();
+  }catch(e){ console.warn(e); toast('No se pudieron activar los avisos: '+e.message,'error'); }
+}
+async function avGuardarEventos(){
+  if(!AV_DOC) return;
+  const eventos=avEventosUI();
+  try{ await db.collection(AV_COL).doc(AV_DOC.id).update({eventos,actualizado:new Date().toISOString()}); AV_DOC.eventos=eventos; toast('Avisos actualizados'); }
+  catch(e){ toast('No se pudo guardar: '+e.message,'error'); }
+}
+async function avDesactivar(){
+  try{
+    if(AV_DOC) await db.collection(AV_COL).doc(AV_DOC.id).delete();
+    if(AV_SUB) await AV_SUB.unsubscribe();
+    AV_SUB=null; AV_DOC=null; toast('Avisos desactivados en este dispositivo'); avRender();
+  }catch(e){ toast('No se pudo desactivar: '+e.message,'error'); }
+}
+async function avEnviar(subs,titulo,cuerpo,tag){
+  const user=firebase.auth().currentUser; if(!user) throw new Error('sin sesión');
+  const idToken=await user.getIdToken();
+  const r=await fetch('/api/notificar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({idToken,titulo,cuerpo,tag,subs:subs.map(s=>s.sub)})});
+  const j=await r.json(); if(!j.ok) throw new Error(j.error||'error al enviar');
+  (j.vencidos||[]).forEach(ep=>{ const s=subs.find(x=>x.sub&&x.sub.endpoint===ep); if(s&&s.id) db.collection(AV_COL).doc(s.id).delete().catch(()=>{}); });
+  return j;
+}
+async function avProbar(){
+  if(!AV_DOC) return;
+  try{ const j=await avEnviar([AV_DOC],'🔔 Prueba de avisos','Así te van a llegar los avisos de despacho y cruce.','prueba'); toast(j.enviados?'Aviso enviado: debe llegar en unos segundos':'No se pudo entregar el aviso',j.enviados?'success':'error'); }
+  catch(e){ toast('Error al probar: '+e.message,'error'); }
+}
+function avTexto(ev,c){
+  const ords=ordsDe(c), u=a=>[...new Set(a.filter(Boolean))];
+  const so=u(ords.map(o=>o.qt)).join(', ')||'–', cli=u(ords.map(o=>o.cliente)).join(' / '), dest=u(ords.map(o=>o.destino)).join(' / ');
+  const linea1=cli+(dest?' → '+dest:'');
+  if(ev==='despacho'){
+    const unidad=[c.ecoTruck?'Truck '+c.ecoTruck:'',c.ecoBox?'Caja '+c.ecoBox:''].filter(Boolean).join(' / ');
+    return {titulo:'🚚 Despachado · SO '+so,cuerpo:[linea1,[c.transportista,unidad].filter(Boolean).join(' · '),to24(c.horaDespacho||'')].filter(Boolean).join('\n')};
+  }
+  return {titulo:'🛰 Cruzó · SO '+so,cuerpo:[linea1,[c.transportista,c.puertoCruce?'por '+c.puertoCruce:''].filter(Boolean).join(' · '),to24(c.horaCruce||'')].filter(Boolean).join('\n')};
+}
+// Manda el aviso de un evento a todos los suscritos a ese tipo. No se manda desde el modo prueba.
+async function avisoEvento(ev,c){
+  if(PRUEBA||!db||!c) return;
+  try{
+    const snap=await db.collection(AV_COL).where('eventos.'+ev,'==',true).get();
+    let subs=snap.docs.map(d=>({id:d.id,...d.data()})).filter(s=>s.sub&&s.sub.endpoint);
+    if(ev==='despacho') subs=subs.filter(s=>s.email!==miEmail());
+    if(!subs.length) return;
+    const t=avTexto(ev,c);
+    await avEnviar(subs,t.titulo,t.cuerpo,ev+'-'+c.id);
+  }catch(e){ console.warn('aviso',ev,e); }
 }
 
 async function fetchVentas(fecha){
@@ -2241,7 +2382,7 @@ function dEnviar(){
   if(nuevo) Object.assign(u,{despachado:true,horaDespacho:hhmm(),despachadoFecha:today(),despachadoPor:miEmail()});
   if(Object.keys(u).length){
     if(!puedeEditar()){ toast('Tu usuario es de solo lectura','error'); return; }
-    gUpd(DM.id,u).then(ok=>{ if(ok&&nuevo) toast('Despachado ✓','success'); });
+    gUpd(DM.id,u).then(ok=>{ if(ok&&nuevo){ toast('Despachado ✓','success'); avisoEvento('despacho',{...c,...u}); } });
   }
   DM.reenvio=true; dBtnLbl();
   // 2) Copiar el texto, por si WhatsApp no lo pega junto con las fotos.
@@ -2520,7 +2661,9 @@ async function gToggleFlag(id,kind){
   }
   if(kind==='fac') u.facturadoPor='';
   if(kind==='cruce') u.cruceAuto=false;
-  await gUpd(id,u);
+  const ok=await gUpd(id,u);
+  if(ok&&!c[T.flag]&&kind==='desp') avisoEvento('despacho',{...c,...u});
+  if(ok&&!c[T.flag]&&kind==='cruce') avisoEvento('cruce',{...c,...u});
 }
 async function gEntregado(id){
   const c=TRK[id]; if(!c) return;
