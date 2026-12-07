@@ -138,6 +138,9 @@ body{font-family:var(--font);background:var(--bg);color:var(--text);font-size:14
 .transport-block-header span:last-child{font-weight:400;font-size:11px;color:var(--text3);}
 .transport-block-line{display:flex;gap:8px;font-size:12px;padding:3px 0;color:var(--text2);}
 .transport-block-line .mono{color:var(--text3);min-width:12px;}
+.td-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:10px;}
+.td-chip.td-on{background:var(--accent);color:#fff;border-color:var(--accent);}
+.td-resumen{font-size:12px;color:var(--text3);}
 .dash-table-wrap{overflow-x:auto;border-radius:8px;border:1px solid var(--border);}
 .dash-table{width:100%;border-collapse:collapse;font-size:12px;background:var(--bg2);}
 .dash-table thead th{background:var(--bg);border-bottom:1px solid var(--border);padding:8px 10px;text-align:left;font-size:10px;font-weight:600;color:var(--text3);text-transform:uppercase;letter-spacing:.08em;white-space:nowrap;}
@@ -606,7 +609,14 @@ body{font-family:var(--font);background:var(--bg);color:var(--text);font-size:14
     </div>
   </div>
   <div class="dash-section">
-    <div class="dash-section-title">Detalle por transportista</div>
+    <div class="dash-section-title">Detalle por transportista <span class="sec-n" id="n-td"></span></div>
+    <div class="td-bar">
+      <button class="btn btn-outline btn-sm td-chip" data-d="-1" onclick="tdSet(-1)">Ayer</button>
+      <button class="btn btn-outline btn-sm td-chip" data-d="0" onclick="tdSet(0)">Hoy</button>
+      <button class="btn btn-outline btn-sm td-chip" data-d="1" onclick="tdSet(1)">Mañana</button>
+      <input type="date" class="sec-date" id="td-fecha" onchange="onTdFecha()" title="Día de carga a mostrar"/>
+      <span class="td-resumen" id="td-resumen"></span>
+    </div>
     <div class="transport-detail-grid" id="transport-detail-grid"><span style="color:var(--text3);font-size:13px">–</span></div>
   </div>
 </div>
@@ -2143,7 +2153,7 @@ function gRender(){
   set('k-cruzados',base.filter(c=>c.cruceListo).length);
   set('k-pendientes',base.filter(c=>!c.cruceListo).length);
   set('k-entregados',base.filter(c=>c.entregado).length);
-  renderTransportDetail(base);
+  renderTransportDetail(vivos.filter(c=>c.fecha===tdFecha()));
 }
 
 // Pendientes, Hoy y Mañana comparten columnas: se les da el mismo ancho por columna para que se lean como una sola hoja.
@@ -2170,18 +2180,30 @@ function irAUrgente(){
   tr.classList.remove('g-flash'); void tr.offsetWidth; tr.classList.add('g-flash');
 }
 
+// Detalle por transportista: muestra los camiones de UN día de carga (por defecto hoy).
+// El rango permitido es la misma ventana que ya escucha el panel (14 días atrás a 7 adelante), así no hay lecturas extra.
+function tdFecha(){ return document.getElementById('td-fecha')?.value||today(); }
+function tdSet(n){ const i=document.getElementById('td-fecha'); i.value=addDays(today(),n); gRender(); }
+function onTdFecha(){ const i=document.getElementById('td-fecha'); if(!i.value) i.value=today(); i.blur(); gRender(); }
 function renderTransportDetail(all){
+  const f=tdFecha(), hoy=today();
+  document.querySelectorAll('.td-chip').forEach(b=>b.classList.toggle('td-on',addDays(hoy,+b.dataset.d)===f));
   const groups={};
   all.forEach(c=>{ const t=c.transportista||'Sin asignar'; (groups[t]=groups[t]||[]).push(c); });
-  const entries=Object.entries(groups).sort((a,b)=>b[1].length-a[1].length);
+  const entries=Object.entries(groups).sort((a,b)=>(a[0]==='Sin asignar')-(b[0]==='Sin asignar')||b[1].length-a[1].length);
+  const nT=entries.filter(([t])=>t!=='Sin asignar').length;
+  const n=document.getElementById('n-td'); if(n) n.textContent=winOk?all.length:'';
+  const r=document.getElementById('td-resumen');
+  if(r) r.textContent=winOk?`${all.length} ${all.length===1?'camión':'camiones'} · ${nT} transportista${nT===1?'':'s'}`:'';
+  if(!winOk){ document.getElementById('transport-detail-grid').innerHTML='<span style="color:var(--text3);font-size:13px">–</span>'; return; }
   document.getElementById('transport-detail-grid').innerHTML = entries.length ? entries.map(([t,list])=>`
     <div class="transport-block">
-      <div class="transport-block-header"><span>${esc(t)}</span><span>${list.length} camión${list.length===1?'':'es'}</span></div>
+      <div class="transport-block-header"><span>${esc(t)}</span><span>${list.length} ${list.length===1?'camión':'camiones'}</span></div>
       ${list.map(c=>{
         const o=ordsDe(c)[0]||{};
-        return `<div class="transport-block-line"><span class="mono">1</span><span>${esc(o.cliente||'–')}</span><span style="color:var(--text3)">${esc(o.destino||'–')}</span></div>`;
+        return `<div class="transport-block-line"><span class="mono">${esc(o.qt||'–')}</span><span>${esc(o.cliente||'–')}</span><span style="color:var(--text3)">${esc(o.destino||'–')}</span></div>`;
       }).join('')}
-    </div>`).join('') : '<span style="color:var(--text3);font-size:13px">Sin datos</span>';
+    </div>`).join('') : '<span style="color:var(--text3);font-size:13px">Sin camiones para ese día</span>';
 }
 
 // ── Arranque y escucha en vivo ──
@@ -2190,6 +2212,7 @@ function panelStart(){
   panelDia=today();
   const mf=document.getElementById('man-fecha'), man=addDays(panelDia,1);
   mf.value=man; mf.min=man; mf.max=addDays(panelDia,7);
+  const tf=document.getElementById('td-fecha'); tf.value=panelDia; tf.min=addDays(panelDia,-14); tf.max=addDays(panelDia,7);
   ['pend','hoy','man','desp'].forEach(s=>{ document.getElementById('g-'+s).innerHTML='<thead>'+gHead(s)+'</thead>'; });
   despLimit=DESP_PAGE; winOk=despOk=false; WIN=[]; DESP=[]; despHist=null; despHistBusy=false;
   if(!despScrollBound){
