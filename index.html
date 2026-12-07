@@ -1540,6 +1540,81 @@ async function revisarFacturas(manual){
   factBusy=false;
 }
 
+// ══ ROBOT DE CRUCE (GPS) ══
+// Cada 10 min la app (solo editores) manda al puente los links GPS de los camiones despachados sin cruce, recibe la
+// última posición y marca Cruce si la unidad ya está del lado de EE.UU. y al menos a 800 m de la línea.
+// La línea fronteriza se mide como en un mapa real (gran círculo), con los tramos que tocan a las 3 garitas.
+const GPS_POLL_MS=10*60*1000, GPS_MARGEN_KM=0.8, GPS_VIGENCIA_MS=3*60*60*1000;
+let gpsBusy=false, GPS_AT=0;
+const FRONTERA={
+  ca:[[32.5342,-117.1236],[32.7183,-114.7194]],   // línea recta California–Baja California (Pacífico → río Colorado): Tijuana/Otay, Mexicali/Calexico
+  rio:[[32.4939,-114.8131],[32.7183,-114.7194]],  // río Colorado (aprox.)
+  az:[[32.4939,-114.8131],[31.3322,-111.0747]]    // línea recta Arizona–Sonora: San Luis R.C./San Luis AZ
+};
+function gV3(lat,lng){ const a=lat*Math.PI/180,b=lng*Math.PI/180; return [Math.cos(a)*Math.cos(b),Math.cos(a)*Math.sin(b),Math.sin(a)]; }
+function gDist(lat,lng,A,B){ // km, positivo = a la izquierda de A→B
+  const a=gV3(A[0],A[1]), b=gV3(B[0],B[1]);
+  const n=[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]], L=Math.hypot(n[0],n[1],n[2]), p=gV3(lat,lng);
+  return Math.asin((p[0]*n[0]+p[1]*n[1]+p[2]*n[2])/L)*6371;
+}
+// km del lado de EE.UU. (negativo = todavía en México)
+function kmEnEU(lat,lng){
+  if(lat>FRONTERA.ca[1][0]||lng<FRONTERA.rio[0][1]) return gDist(lat,lng,...FRONTERA.ca);
+  if(lng>FRONTERA.rio[1][1]||lat<FRONTERA.rio[0][0]) return gDist(lat,lng,...FRONTERA.az);
+  return -gDist(lat,lng,...FRONTERA.rio);
+}
+function evaluarCruce(p,ahora){
+  if(!p||!p.ok) return {estado:p&&p.vencido?'vencido':'error',cruzo:false};
+  if(!isFinite(p.lat)||!isFinite(p.lng)) return {estado:'error',cruzo:false};
+  const km=kmEnEU(p.lat,p.lng), dir=' '+String(p.dir||'')+' ';
+  const enMX=/,\s*(BCN|SON|B\.?C\.?|SONORA|BAJA CALIFORNIA)\s*,/i.test(dir);
+  const enEU=/,\s*(CA|AZ|CALIFORNIA|ARIZONA)\s*,/i.test(dir);
+  const reciente=!p.t||ahora-p.t<GPS_VIGENCIA_MS;
+  const cruzo=reciente&&!enMX&&(km>=GPS_MARGEN_KM||(enEU&&km>=0.3));
+  return {estado:'ok',cruzo,km:Math.round(km*10)/10};
+}
+async function revisarGps(manual){
+  if(role!=='gerente'||!puedeEditar()||!factUrl()||!db||!authUser||!winOk||gpsBusy) return;
+  const vivos={}; DESP.forEach(c=>vivos[c.id]=c); WIN.forEach(c=>vivos[c.id]=c);
+  const lista=Object.values(vivos).filter(c=>!c.eliminado&&c.despachado&&!c.cruceListo&&c.linkGps);
+  GPS_AT=Date.now();
+  if(!lista.length){ if(manual) toast('No hay camiones despachados con link GPS pendientes de cruce'); return; }
+  gpsBusy=true;
+  try{
+    const user=firebase.auth().currentUser; if(!user) throw new Error('sin sesión');
+    const idToken=await user.getIdToken();
+    const r=await fetch(factUrl(),{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},
+      body:JSON.stringify({idToken,accion:'gps',links:[...new Set(lista.map(c=>c.linkGps.trim()))]})});
+    const j=await r.json(); if(!j.ok) throw new Error(j.error||'error del puente');
+    const porLink=Object.fromEntries((j.posiciones||[]).map(p=>[p.link,p]));
+    const ahora=Date.now(); let cruzaron=[], vencidos=0;
+    for(const c of lista){
+      const p=porLink[c.linkGps.trim()]; if(!p) continue;
+      const ev=evaluarCruce(p,ahora);
+      if(ev.estado==='vencido') vencidos++;
+      const ult=p.ok?{t:p.t||0,dir:p.dir||'',km:ev.km}:null;
+      if(ev.cruzo){
+        const ref=col().doc(c.id);
+        const marco=await db.runTransaction(async tx=>{
+          const d=await tx.get(ref); if(!d.exists||d.data().cruceListo) return false;
+          tx.update(ref,{cruceListo:true,horaCruce:horaDe(p.t||ahora),cruceAuto:true,linkGpsEstado:'ok',gpsUlt:ult});
+          return true;
+        }).catch(e=>{ console.warn('cruce',c.id,e); return false; });
+        if(marco) cruzaron.push(c);
+      } else if(ev.estado!==(c.linkGpsEstado||'')){
+        try{ await col().doc(c.id).update({linkGpsEstado:ev.estado,gpsUlt:ult}); }catch(e){ console.warn('gps',c.id,e); }
+      }
+    }
+    if(cruzaron.length) toast(`Cruce detectado por GPS: SO ${cruzaron.map(c=>soDeCamion(c).join('/')).join(', ')}`,'success');
+    else if(manual) toast(`GPS revisado: ${lista.length} camión${lista.length>1?'es':''} sin cruzar todavía${vencidos?` · ${vencidos} link${vencidos>1?'s':''} vencido${vencidos>1?'s':''}`:''}`);
+    if(typeof avisoEvento==='function') cruzaron.forEach(c=>avisoEvento('cruce',c));
+  }catch(e){
+    console.warn('gps',e);
+    if(manual) toast('No se pudo revisar el GPS: '+e.message,'error');
+  }
+  gpsBusy=false;
+}
+
 async function fetchVentas(fecha){
   const url=ventasUrl(); if(!url) throw new Error('falta configurar el puente');
   const user=firebase.auth().currentUser; if(!user) throw new Error('sin sesión');
@@ -1830,8 +1905,8 @@ function gTime(id,campo,v){ return `<input type="time" class="cell-time" value="
 function gTogC(c,kind){
   const T=TOGS[kind], on=!!c[T.flag], t=c[T.hora]||'';
   if(!on) return `<button class="tg tgc" onclick="gToggleFlag('${c.id}','${kind}')">Pendiente</button>`;
-  const deCorreo=kind==='fac'&&c.facturadoPor==='correo';
-  return `<button class="tg tgc on ${T.on}" onclick="gPop(event,'${c.id}','${kind}')" title="${T.txt}${deCorreo?' (detectado en el correo a la agencia'+(c.facturaFolio?', folio '+esc(c.facturaFolio):'')+')':''}: tocar para corregir la hora o quitar la marca">${deCorreo?'✉':'✓'} ${esc(to24(t)||t||T.txt)}</button>`;
+  const deCorreo=kind==='fac'&&c.facturadoPor==='correo', deGps=kind==='cruce'&&c.cruceAuto;
+  return `<button class="tg tgc on ${T.on}" onclick="gPop(event,'${c.id}','${kind}')" title="${T.txt}${deCorreo?' (detectado en el correo a la agencia'+(c.facturaFolio?', folio '+esc(c.facturaFolio):'')+')':''}${deGps?' (detectado por GPS'+(c.gpsUlt&&c.gpsUlt.dir?': '+esc(c.gpsUlt.dir):'')+')':''}: tocar para corregir la hora o quitar la marca">${deCorreo?'✉':deGps?'🛰':'✓'} ${esc(to24(t)||t||T.txt)}</button>`;
 }
 function gTog(c,kind,ed,compacto){
   if(ed&&compacto) return gTogC(c,kind);
@@ -1925,7 +2000,10 @@ function gTruckHtml(c,sec,ed){
   let h=`<tr class="g-row${open?' g-open':''}${pr?' g-'+pr.nivel:''}"${pr?` data-urg="1"`:''}>`+cols.map(k=>{
     let extra='';
     if(k==='destino'&&pr) extra=`<span class="tag-urg ${pr.nivel}" title="${esc(pr.texto)}">${pr.nivel==='tarde'?'⚠ Tarde':'⚡ Urgente'}</span>`;
-    if(k==='cruce'&&c.linkGps&&!c.cruceListo) extra=`<a class="tag-gps" href="${esc(c.linkGps)}" target="_blank" rel="noopener" title="Abrir GPS del viaje" onclick="event.stopPropagation()">📍</a>`;
+    if(k==='cruce'&&c.linkGps&&!c.cruceListo){
+      const venc=c.linkGpsEstado==='vencido';
+      extra=`<a class="tag-gps" href="${esc(c.linkGps)}" target="_blank" rel="noopener" title="${venc?'Link GPS vencido: pedir uno nuevo al transportista':'Abrir GPS del viaje'+(c.gpsUlt&&c.gpsUlt.dir?' · '+esc(c.gpsUlt.dir):'')}" onclick="event.stopPropagation()">${venc?'⚠️':'📍'}</a>`;
+    }
     if(k==='destino'&&c.ventasAviso?.fuera) extra+='<span class="tag-fuera" title="Este SO ya no aparece en la hoja de ventas">No está en programa</span>';
     return `<td class="${gCls(k,sec)}">${gCell(c,k,sec,ed)}${extra}</td>`;
   }).join('')+'</tr>';
@@ -2343,7 +2421,7 @@ async function panelActualizar(){
   if(!puedeEditar()){ loadCat().then(gRender); toast('El panel ya está al día: se actualiza solo','success'); return; }
   showLoad('Leyendo programa de ventas...');
   try{ await loadCat(); }catch(e){}
-  revisarFacturas(false);
+  revisarFacturas(false); revisarGps(false);
   const r=await revisarVentas(true,null,true);
   hideLoad(); gRender();
   if(!r.ok) return;
@@ -2410,7 +2488,8 @@ function gToggle(sec,id){ const k=sec+':'+id; if(GOPEN.has(k)) GOPEN.delete(k); 
 function gpsBox(c,ed){
   const l=c.linkGps||'';
   const abrir=l?`<a class="gps-open" href="${esc(l)}" target="_blank" rel="noopener">📍 Abrir GPS ↗</a>`:'';
-  const meta=l&&c.linkGpsAt?`<div class="gps-meta">Link pegado ${esc(fmtGpsAt(c.linkGpsAt))}${c.linkGpsPor?' por '+esc(c.linkGpsPor.split('@')[0]):''}</div>`:'';
+  const est=c.linkGpsEstado==='vencido'?' · <b style="color:var(--red,#c0392b)">⚠️ vencido: pedir link nuevo</b>':c.linkGpsEstado==='error'?' · no se pudo leer':(c.gpsUlt&&c.gpsUlt.dir?' · última: '+esc(c.gpsUlt.dir):'');
+  const meta=l&&c.linkGpsAt?`<div class="gps-meta">Link pegado ${esc(fmtGpsAt(c.linkGpsAt))}${c.linkGpsPor?' por '+esc(c.linkGpsPor.split('@')[0]):''}${est}</div>`:'';
   if(!ed) return `<div class="gps-box">${abrir}${meta}</div>`;
   return `<div class="gps-box"><input type="url" inputmode="url" class="gps-in" placeholder="📍 Link GPS (pegar link del viaje)" value="${esc(l)}" onchange="gSetGps('${c.id}',this)"/>${abrir}${meta}</div>`;
 }
@@ -2440,6 +2519,7 @@ async function gToggleFlag(id,kind){
     u={[T.flag]:true,[T.hora]:hhmm()}; if(kind==='desp') u.despachadoFecha=today();
   }
   if(kind==='fac') u.facturadoPor='';
+  if(kind==='cruce') u.cruceAuto=false;
   await gUpd(id,u);
 }
 async function gEntregado(id){
@@ -2577,6 +2657,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   setInterval(()=>{ if(role==='gerente'&&today()!==panelDia) panelStart(); },60000);
   setInterval(()=>{ if(role) revisarVentas(false); },VENTAS_POLL_MS);
   setInterval(()=>{ if(role==='gerente'&&winOk&&Date.now()-FACT_AT>FACT_POLL_MS) revisarFacturas(false); },30000);
+  setInterval(()=>{ if(role==='gerente'&&winOk&&Date.now()-GPS_AT>GPS_POLL_MS) revisarGps(false); },30000);
   document.addEventListener('visibilitychange',()=>{
     if(document.visibilityState==='visible'&&role&&(!VENTAS.at||Date.now()-VENTAS.at>2*60*1000)) revisarVentas(false);
   });
