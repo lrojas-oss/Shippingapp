@@ -439,6 +439,8 @@ body{font-family:var(--font);background:var(--bg);color:var(--text);font-size:14
       <input id="cfg-auth" placeholder="harvest-tek-shipping.firebaseapp.com"/></div>
     <div class="modal-field"><label>URL puente Ventas (Apps Script, opcional)</label>
       <input id="cfg-ventas" placeholder="https://script.google.com/macros/s/.../exec"/></div>
+    <div class="modal-field"><label>URL puente Facturas por correo (Apps Script, opcional)</label>
+      <input id="cfg-fact" placeholder="https://script.google.com/macros/s/.../exec"/></div>
     <div class="modal-actions">
       <button class="btn btn-outline" onclick="closeConfig()">Cancelar</button>
       <button class="btn btn-primary" onclick="saveConfig()">Guardar y conectar</button>
@@ -732,6 +734,7 @@ function openConfig(){
   document.getElementById('cfg-project').value=CFG.project||'';
   document.getElementById('cfg-auth').value=CFG.auth||'';
   document.getElementById('cfg-ventas').value=CFG.ventasUrl||'';
+  document.getElementById('cfg-fact').value=CFG.factUrl||'';
   document.getElementById('config-modal').classList.remove('hidden');
 }
 function closeConfig(){ document.getElementById('config-modal').classList.add('hidden'); }
@@ -740,7 +743,8 @@ function saveConfig(){
     apiKey:document.getElementById('cfg-apikey').value.trim(),
     project:document.getElementById('cfg-project').value.trim(),
     auth:document.getElementById('cfg-auth').value.trim(),
-    ventasUrl:document.getElementById('cfg-ventas').value.trim()};
+    ventasUrl:document.getElementById('cfg-ventas').value.trim(),
+    factUrl:document.getElementById('cfg-fact').value.trim()};
   localStorage.setItem('htm_cfg',JSON.stringify(CFG));
   closeConfig(); initFB(); toast('Configuración guardada','success');
 }
@@ -1478,6 +1482,64 @@ function planSync(trucks,ventas,fecha,opts){
   return {acciones,nuevasSO};
 }
 
+// ══ FACTURADO POR CORREO ══
+// Un Apps Script (con la cuenta de Luis) lee los correos de factura que el cooler manda a las agencias y entrega
+// SO, hora, truck y caja. Aquí se aplican al camión con la sesión de quien tenga la app abierta (solo editores).
+// Reglas (Luis, 6-dic-2026): marca Facturado con la hora del correo; un correo repetido solo actualiza la hora;
+// truck y caja se sobrescriben con cada correo (el transportista a veces cambia la unidad).
+const FACT_URL_DEFAULT='';
+const FACT_POLL_MS=5*60*1000;
+let factBusy=false, FACT_AT=0;
+function factUrl(){ return (CFG.factUrl||FACT_URL_DEFAULT||'').trim(); }
+function soDeCamion(c){ return [...new Set(ordsDe(c).flatMap(o=>String(o.qt||'').match(/\d{6}/g)||[]))]; }
+function horaDe(ms){ const d=new Date(ms); return String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'); }
+// Función pura (se puede probar sola): decide qué cambiar en cada camión.
+function planFacturas(trucks,facturas){
+  const porSO={};
+  trucks.filter(c=>!c.eliminado).forEach(c=>soDeCamion(c).forEach(so=>(porSO[so]=porSO[so]||[]).push(c)));
+  const acc={}, avisos=[], sinCamion=new Set();
+  [...facturas].sort((a,b)=>a.t-b.t).forEach(f=>{
+    const cams=[...new Set((f.sos||[]).flatMap(so=>porSO[so]||[]))];
+    if(!cams.length){ (f.sos||[]).forEach(s=>sinCamion.add(s)); return; }
+    if(cams.length>1){ avisos.push((f.sos||[]).join(', ')); return; }
+    const c=cams[0], cur={...c,...(acc[c.id]||{})};
+    if(cur.facturaMsg===f.id) return;                         // ya aplicado (si alguien quitó la marca a mano, se respeta)
+    if(cur.facturaMsgT&&cur.facturaMsgT>=f.t) return;         // ya se aplicó un correo más nuevo
+    const u={facturaMsg:f.id,facturaMsgT:f.t,facturado:true,facturadoAt:horaDe(f.t),facturadoPor:'correo'};
+    if(f.folio) u.facturaFolio=f.folio;
+    if(f.truck) u.ecoTruck=f.truck;
+    if(f.caja) u.ecoBox=f.caja;
+    if(f.puerto) u.puertoCruce=f.puerto;
+    acc[c.id]={...(acc[c.id]||{}),...u};
+  });
+  return {acciones:Object.entries(acc).map(([id,update])=>({id,update})),avisos,sinCamion:[...sinCamion]};
+}
+async function revisarFacturas(manual){
+  if(role!=='gerente'||!puedeEditar()) return;
+  if(!factUrl()){ if(manual) toast('Falta configurar el puente de facturas (⚙ Configurar)','error'); return; }
+  if(!db||!authUser||!winOk||factBusy) return;
+  factBusy=true; FACT_AT=Date.now();
+  try{
+    const user=firebase.auth().currentUser; if(!user) throw new Error('sin sesión');
+    const idToken=await user.getIdToken();
+    const r=await fetch(factUrl(),{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({idToken,dias:3})});
+    const j=await r.json(); if(!j.ok) throw new Error(j.error||'error del puente');
+    const vivos={}; DESP.forEach(c=>vivos[c.id]=c); WIN.forEach(c=>vivos[c.id]=c);
+    const pl=planFacturas(Object.values(vivos),j.facturas||[]);
+    let n=0;
+    for(const a of pl.acciones){
+      try{ await col().doc(a.id).update(a.update); n++; }catch(e){ console.warn('factura',a.id,e); }
+    }
+    if(n) toast(`Facturas por correo: ${n} camión${n>1?'es':''} actualizado${n>1?'s':''}`,'success');
+    if(pl.avisos.length) toast('Correo de factura con SO en camiones distintos: '+pl.avisos.join(' · ')+'. Revisar y marcar a mano.','error');
+    if(manual&&!n) toast('Facturas por correo: sin cambios');
+  }catch(e){
+    console.warn('facturas',e);
+    if(manual) toast('No se pudieron revisar las facturas: '+e.message,'error');
+  }
+  factBusy=false;
+}
+
 async function fetchVentas(fecha){
   const url=ventasUrl(); if(!url) throw new Error('falta configurar el puente');
   const user=firebase.auth().currentUser; if(!user) throw new Error('sin sesión');
@@ -1768,7 +1830,8 @@ function gTime(id,campo,v){ return `<input type="time" class="cell-time" value="
 function gTogC(c,kind){
   const T=TOGS[kind], on=!!c[T.flag], t=c[T.hora]||'';
   if(!on) return `<button class="tg tgc" onclick="gToggleFlag('${c.id}','${kind}')">Pendiente</button>`;
-  return `<button class="tg tgc on ${T.on}" onclick="gPop(event,'${c.id}','${kind}')" title="${T.txt}: tocar para corregir la hora o quitar la marca">✓ ${esc(to24(t)||t||T.txt)}</button>`;
+  const deCorreo=kind==='fac'&&c.facturadoPor==='correo';
+  return `<button class="tg tgc on ${T.on}" onclick="gPop(event,'${c.id}','${kind}')" title="${T.txt}${deCorreo?' (detectado en el correo a la agencia'+(c.facturaFolio?', folio '+esc(c.facturaFolio):'')+')':''}: tocar para corregir la hora o quitar la marca">${deCorreo?'✉':'✓'} ${esc(to24(t)||t||T.txt)}</button>`;
 }
 function gTog(c,kind,ed,compacto){
   if(ed&&compacto) return gTogC(c,kind);
@@ -2280,6 +2343,7 @@ async function panelActualizar(){
   if(!puedeEditar()){ loadCat().then(gRender); toast('El panel ya está al día: se actualiza solo','success'); return; }
   showLoad('Leyendo programa de ventas...');
   try{ await loadCat(); }catch(e){}
+  revisarFacturas(false);
   const r=await revisarVentas(true,null,true);
   hideLoad(); gRender();
   if(!r.ok) return;
@@ -2375,6 +2439,7 @@ async function gToggleFlag(id,kind){
   } else {
     u={[T.flag]:true,[T.hora]:hhmm()}; if(kind==='desp') u.despachadoFecha=today();
   }
+  if(kind==='fac') u.facturadoPor='';
   await gUpd(id,u);
 }
 async function gEntregado(id){
@@ -2511,6 +2576,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   // El panel se actualiza solo (en vivo). Aquí solo se vigila el cambio de día y los cambios en la hoja de ventas.
   setInterval(()=>{ if(role==='gerente'&&today()!==panelDia) panelStart(); },60000);
   setInterval(()=>{ if(role) revisarVentas(false); },VENTAS_POLL_MS);
+  setInterval(()=>{ if(role==='gerente'&&winOk&&Date.now()-FACT_AT>FACT_POLL_MS) revisarFacturas(false); },30000);
   document.addEventListener('visibilitychange',()=>{
     if(document.visibilityState==='visible'&&role&&(!VENTAS.at||Date.now()-VENTAS.at>2*60*1000)) revisarVentas(false);
   });
