@@ -141,6 +141,8 @@ body{font-family:var(--font);background:var(--bg);color:var(--text);font-size:14
 .td-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:10px;}
 .td-chip.td-on{background:var(--accent);color:#fff;border-color:var(--accent);}
 .td-resumen{font-size:12px;color:var(--text3);}
+.td-copy{margin-left:auto;margin-right:8px;font-size:11px;padding:2px 8px;}
+.transport-block-header .td-copy+span{font-weight:400;font-size:11px;color:var(--text3);}
 .dash-table-wrap{overflow-x:auto;border-radius:8px;border:1px solid var(--border);}
 .dash-table{width:100%;border-collapse:collapse;font-size:12px;background:var(--bg2);}
 .dash-table thead th{background:var(--bg);border-bottom:1px solid var(--border);padding:8px 10px;text-align:left;font-size:10px;font-weight:600;color:var(--text3);text-transform:uppercase;letter-spacing:.08em;white-space:nowrap;}
@@ -2185,6 +2187,25 @@ function irAUrgente(){
 function tdFecha(){ return document.getElementById('td-fecha')?.value||today(); }
 function tdSet(n){ const i=document.getElementById('td-fecha'); i.value=addDays(today(),n); gRender(); }
 function onTdFecha(){ const i=document.getElementById('td-fecha'); if(!i.value) i.value=today(); i.blur(); gRender(); }
+// Texto para WhatsApp de un transportista (los *asteriscos* salen en negritas en WhatsApp).
+let TD_TXT=[];
+function tdTexto(t,list,f){
+  const d=new Date(f+'T12:00:00'), dia=DIAS_CORTOS[d.getDay()]+' '+fmtCorta(f);
+  const rel={[today()]:'hoy',[addDays(today(),1)]:'mañana',[addDays(today(),-1)]:'ayer'}[f];
+  const lineas=list.map((c,i)=>{
+    const ords=ordsDe(c), u=a=>[...new Set(a.filter(Boolean))].join(', ');
+    const ent=entregaCamion(c);
+    return `${i+1}. ${[u(ords.map(o=>o.qt)),u(ords.map(o=>o.cliente)),u(ords.map(o=>o.destino))].filter(Boolean).join(' · ')||'–'}${ent!=='–'?' · entrega '+ent:''}`;
+  });
+  return `*${t}* – camiones para ${rel?rel+' ':''}${dia}\n*${list.length} ${list.length===1?'camión':'camiones'}:*\n${lineas.join('\n')}`;
+}
+function tdCopiar(i){
+  const txt=TD_TXT[i]; if(!txt) return;
+  const ok=()=>toast('Copiado: pégalo en el chat de WhatsApp del transportista','success');
+  const viejo=()=>{ const ta=document.createElement('textarea'); ta.value=txt; ta.style.position='fixed'; ta.style.opacity='0'; document.body.appendChild(ta); ta.select();
+    let r=false; try{ r=document.execCommand('copy'); }catch(e){} ta.remove(); r?ok():toast('No se pudo copiar en este dispositivo','error'); };
+  if(navigator.clipboard&&window.isSecureContext) navigator.clipboard.writeText(txt).then(ok,viejo); else viejo();
+}
 function renderTransportDetail(all){
   const f=tdFecha(), hoy=today();
   document.querySelectorAll('.td-chip').forEach(b=>b.classList.toggle('td-on',addDays(hoy,+b.dataset.d)===f));
@@ -2196,9 +2217,10 @@ function renderTransportDetail(all){
   const r=document.getElementById('td-resumen');
   if(r) r.textContent=winOk?`${all.length} ${all.length===1?'camión':'camiones'} · ${nT} transportista${nT===1?'':'s'}`:'';
   if(!winOk){ document.getElementById('transport-detail-grid').innerHTML='<span style="color:var(--text3);font-size:13px">–</span>'; return; }
-  document.getElementById('transport-detail-grid').innerHTML = entries.length ? entries.map(([t,list])=>`
+  TD_TXT=entries.map(([t,list])=>tdTexto(t,list,f));
+  document.getElementById('transport-detail-grid').innerHTML = entries.length ? entries.map(([t,list],i)=>`
     <div class="transport-block">
-      <div class="transport-block-header"><span>${esc(t)}</span><span>${list.length} ${list.length===1?'camión':'camiones'}</span></div>
+      <div class="transport-block-header"><span>${esc(t)}</span>${t==='Sin asignar'?'':`<button class="btn btn-outline btn-sm td-copy" onclick="tdCopiar(${i})" title="Copiar la lista de este transportista para pegarla en WhatsApp">📋 Copiar para WhatsApp</button>`}<span>${list.length} ${list.length===1?'camión':'camiones'}</span></div>
       ${list.map(c=>{
         const o=ordsDe(c)[0]||{};
         return `<div class="transport-block-line"><span class="mono">${esc(o.qt||'–')}</span><span>${esc(o.cliente||'–')}</span><span style="color:var(--text3)">${esc(o.destino||'–')}</span></div>`;
