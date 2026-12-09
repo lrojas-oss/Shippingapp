@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ht-shipping-v11';
+const CACHE_NAME = 'ht-shipping-v12';
 const ASSETS = [
   './',
   './index.html',

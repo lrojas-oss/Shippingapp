@@ -274,6 +274,7 @@ body{font-family:var(--font);background:var(--bg);color:var(--text);font-size:14
 .g-pop-s{margin-top:10px;font-size:11px;color:var(--text3);}
 .pill-sel.tgc-sel{height:28px;font-size:11px;padding:2px 6px;}
 .g-pop-t{font-weight:600;color:var(--text);font-size:13px;margin-bottom:8px;}
+.g-pop-n{font-size:12px;color:var(--text2);margin:0 0 8px;max-width:260px;}
 .g-pop label{display:flex;align-items:center;gap:8px;}
 .g-pop input[type="time"]{height:34px;border:1px solid var(--border);border-radius:5px;padding:3px 6px;font-family:var(--mono);font-size:13px;}
 .g-pop-b{display:flex;gap:8px;justify-content:flex-end;margin-top:10px;}
@@ -371,6 +372,8 @@ body{font-family:var(--font);background:var(--bg);color:var(--text);font-size:14
 .d-pill{margin-left:auto;font-size:11px;border-radius:10px;padding:1px 8px;background:var(--bg3);color:var(--text2);white-space:nowrap;}
 .d-pill.d-listo{background:var(--green-bg);color:var(--green);font-weight:600;}
 .d-pill.d-ok{background:var(--blue-bg);color:var(--blue);font-weight:600;}
+.d-bol{font-size:11px;margin-left:6px;white-space:nowrap;color:var(--text2);}
+.d-bol.warn{color:#b45309;font-weight:600;}
 .d-atras{font-size:11px;border-radius:10px;padding:1px 7px;background:var(--amber-bg);color:var(--amber);}
 .d-bot{display:flex;align-items:center;gap:8px;margin-top:6px;}
 .d-datos{display:flex;gap:4px 14px;flex-wrap:wrap;font-size:13px;flex:1;min-width:0;}
@@ -449,6 +452,8 @@ body{font-family:var(--font);background:var(--bg);color:var(--text);font-size:14
       <input id="cfg-ventas" placeholder="https://script.google.com/macros/s/.../exec"/></div>
     <div class="modal-field"><label>URL puente Facturas por correo (Apps Script, opcional)</label>
       <input id="cfg-fact" placeholder="https://script.google.com/macros/s/.../exec"/></div>
+    <div class="modal-field"><label>URL script Envío de BOL al despachar (Apps Script, opcional)</label>
+      <input id="cfg-bol" placeholder="https://script.google.com/macros/s/.../exec"/></div>
     <div class="modal-actions">
       <button class="btn btn-outline" onclick="closeConfig()">Cancelar</button>
       <button class="btn btn-primary" onclick="saveConfig()">Guardar y conectar</button>
@@ -752,6 +757,7 @@ function openConfig(){
   document.getElementById('cfg-auth').value=CFG.auth||'';
   document.getElementById('cfg-ventas').value=CFG.ventasUrl||'';
   document.getElementById('cfg-fact').value=CFG.factUrl||'';
+  document.getElementById('cfg-bol').value=CFG.bolUrl||'';
   document.getElementById('config-modal').classList.remove('hidden');
 }
 function closeConfig(){ document.getElementById('config-modal').classList.add('hidden'); }
@@ -761,7 +767,8 @@ function saveConfig(){
     project:document.getElementById('cfg-project').value.trim(),
     auth:document.getElementById('cfg-auth').value.trim(),
     ventasUrl:document.getElementById('cfg-ventas').value.trim(),
-    factUrl:document.getElementById('cfg-fact').value.trim()};
+    factUrl:document.getElementById('cfg-fact').value.trim(),
+    bolUrl:document.getElementById('cfg-bol').value.trim()};
   localStorage.setItem('htm_cfg',JSON.stringify(CFG));
   closeConfig(); initFB(); toast('Configuración guardada','success');
 }
@@ -1557,6 +1564,120 @@ async function revisarFacturas(manual){
   factBusy=false;
 }
 
+// ══ ENVÍO DEL BOL AL DESPACHAR ══
+// Al despachar, la app avisa al Apps Script de "Control de Embarques" (cuenta de Luis). El script espera 10 min
+// (para poder cancelar) y manda al cliente el Bill of Lading + Shipping Register. La app solo avisa y muestra el estado.
+// Reglas (Luis, 7-dic-2026): "Revisar cliente" y "Actualizado (Revisar)" nunca se envían solos; si el BOL no ha llegado
+// se envía en cuanto llegue; cualquier usuario con Perfil despacho dispara el envío; el modo (prueba/sombra/real) lo decide el script.
+const BOL_URL_DEFAULT='https://script.google.com/macros/s/AKfycbxEf3A-tFyO90cW4Biz-Ms0KEYdXK54NsbWo-611Fyu4G9RQR1n6Vhd6-tDA-IaY8y3/exec';
+const BOL_POLL_MS=5*60*1000;
+const BOL_FINAL=['Enviado','Sombra','Prueba enviada','Cancelado','Sin BOL','Sin enviar'];
+const BOL_PRIO=['Error','Revisar','Esperando BOL','Programado'];
+let bolBusy=false, BOL_AT=0;
+function bolUrl(){ return (CFG.bolUrl||BOL_URL_DEFAULT||'').trim(); }
+// La versión de prueba de la app (otros datos) no avisa al script real, salvo que se abra con ?bol=1.
+function bolActivo(){ return !!bolUrl() && (!PRUEBA || new URLSearchParams(location.search).has('bol')); }
+async function bolLlamar(accion,sos,camionId){
+  const user=firebase.auth().currentUser; if(!user) throw new Error('sin sesión');
+  const idToken=await user.getIdToken();
+  const r=await fetch(bolUrl(),{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({idToken,accion,camionId:camionId||'',sos})});
+  const j=await r.json(); if(!j.ok) throw new Error(j.error||'error del script');
+  return j;
+}
+// Función pura: junta el estado de los SO del camión en uno solo.
+function bolResumen(sos,estados){
+  const l=sos.map(s=>(estados||{})[s]).filter(Boolean);
+  if(!l.length) return null;
+  let est=BOL_PRIO.find(p=>l.some(e=>e.estado===p));
+  if(!est){ const f=l.find(e=>e.estado!=='Cancelado'); est=f?f.estado:'Cancelado'; }
+  const de=l.filter(e=>e.estado===est);
+  const desde=de.map(e=>e.enviarDesde).filter(Boolean).sort()[0]||'';
+  const enviado=de.map(e=>e.enviado).filter(Boolean).sort().pop()||'';
+  const nota=[...new Set(de.map(e=>e.nota).filter(Boolean))].join(' · ');
+  return {estado:est,nota,desde,enviado};
+}
+async function bolGuardar(id,u){ try{ await col().doc(id).update(u); }catch(e){ console.warn('bol guardar',e); } }
+async function bolAplicar(c,j,sos){
+  const r=bolResumen(sos,j.estados);
+  if(!r){ await bolGuardar(c.id,{bolAviso:'pendiente',bolEstado:'Por avisar',bolNota:'El script no tiene este despacho; se vuelve a avisar solo.',bolDesde:'',bolEnviado:''}); return; }
+  const u={bolAviso:'ok',bolEstado:r.estado,bolNota:r.nota,bolDesde:r.desde,bolEnviado:r.enviado};
+  if(Object.keys(u).every(k=>(c[k]||'')===u[k])) return;
+  await bolGuardar(c.id,u);
+}
+// Avisa que el camión se despachó (el script lo programa a +10 min).
+async function bolAvisar(c){
+  if(!bolActivo()||!c) return;
+  const sos=soDeCamion(c);
+  if(!sos.length){ await bolGuardar(c.id,{bolAviso:'',bolEstado:'Sin SO',bolNota:'El camión no tiene SO de 6 dígitos: enviar el BOL desde la hoja.',bolDesde:'',bolEnviado:''}); return; }
+  try{ const j=await bolLlamar('despacho',sos,c.id); await bolAplicar(c,j,sos); }
+  catch(e){
+    console.warn('bol',e);
+    await bolGuardar(c.id,{bolAviso:'pendiente',bolEstado:'Por avisar',bolNota:'No se pudo avisar al script ('+(e.message||e)+'). Se reintenta solo.',bolDesde:'',bolEnviado:''});
+  }
+}
+function bolCancelable(c){ return bolActivo()&&['Programado','Esperando BOL','Por avisar'].includes(c.bolEstado); }
+// Cancela el envío programado. soloEnvio=true: botón "Cancelar envío" (el camión sigue despachado).
+// soloEnvio=false: se quitó la marca de despacho.
+async function bolCancelar(c,soloEnvio){
+  if(!c||!c.bolAviso||!bolActivo()) return;
+  const vacio={bolAviso:'',bolEstado:'',bolNota:'',bolDesde:'',bolEnviado:''};
+  if(c.bolAviso==='pendiente'){ await bolGuardar(c.id,soloEnvio?{bolAviso:'',bolEstado:'Cancelado',bolNota:'Cancelado por '+miEmail(),bolDesde:'',bolEnviado:''}:vacio); return; }
+  try{
+    const sos=soDeCamion(c);
+    const j=await bolLlamar('cancelar',sos,c.id);
+    const r=bolResumen(sos,j.estados);
+    if(!r||r.estado==='Cancelado'){
+      await bolGuardar(c.id,soloEnvio?{bolAviso:'ok',bolEstado:'Cancelado',bolNota:'Cancelado por '+miEmail(),bolDesde:'',bolEnviado:''}:vacio);
+      toast('Envío del BOL cancelado','success');
+    } else {
+      await bolAplicar(c,j,sos);
+      toast('No se pudo cancelar: el BOL ya está en "'+r.estado+'"','error');
+    }
+  }catch(e){ toast('No se pudo cancelar el envío del BOL: '+(e.message||e),'error'); }
+}
+function bolCancelarId(id){
+  const c=TRK[id]; if(!c) return;
+  if(!confirm('¿Cancelar el envío automático del BOL de este camión? Después tendrás que enviarlo desde la hoja.')) return;
+  bolCancelar(c,true);
+}
+// Ícono y texto del estado del correo para la celda Despacho y la tarjeta del Perfil despacho.
+function bolInfo(c){
+  const e=c&&c.bolEstado; if(!e) return null;
+  const h=v=>v?horaDe(Date.parse(v)):'';
+  const n=c.bolNota?' — '+c.bolNota:'';
+  switch(e){
+    case 'Programado': return {i:'⏳',t:'Correo del BOL programado'+(c.bolDesde?' a partir de las '+h(c.bolDesde):'')+' (se puede cancelar antes)'};
+    case 'Esperando BOL': return {i:'⏳',t:'Esperando que llegue el BOL; se enviará solo al llegar'};
+    case 'Por avisar': return {i:'⏳',t:'Pendiente de avisar al script; se reintenta solo'+n};
+    case 'Enviado': return {i:'📧',t:'BOL enviado al cliente'+(c.bolEnviado?' a las '+h(c.bolEnviado):'')+n};
+    case 'Sombra': return {i:'👁',t:'Modo sombra: no se envió, solo se anotó'+n};
+    case 'Prueba enviada': return {i:'🧪',t:'Correo de prueba (solo a Luis)'};
+    case 'Cancelado': return {i:'✕',t:'Envío automático cancelado'};
+    case 'Revisar': return {i:'⚠',t:'Revisar en la hoja'+n,w:1};
+    default: return {i:'⚠',t:e+n,w:1};
+  }
+}
+function bolIcono(c){ const b=bolInfo(c); return b?' '+b.i:''; }
+function bolPill(c){ const b=bolInfo(c); return b?`<span class="d-bol${b.w?' warn':''}" title="${esc(b.t)}">${b.i}${b.w?' '+esc(c.bolEstado==='Revisar'?'Revisar BOL':c.bolEstado):''}</span>`:''; }
+// Cada 5 min (y con Actualizar): reintenta los "por avisar" y consulta cómo van los correos pendientes.
+async function bolSincronizar(manual){
+  if(role!=='gerente'||!puedeEditar()||!bolActivo()||!db||!authUser||!winOk||bolBusy) return;
+  const vivos={}; DESP.forEach(c=>vivos[c.id]=c); WIN.forEach(c=>vivos[c.id]=c);
+  const lim=addDays(today(),-4);
+  const act=Object.values(vivos).filter(c=>!c.eliminado&&c.despachado&&c.bolAviso&&!BOL_FINAL.includes(c.bolEstado)&&(c.despachadoFecha||c.fecha||'')>=lim);
+  if(!act.length) return;
+  bolBusy=true; BOL_AT=Date.now();
+  try{
+    for(const c of act.filter(c=>c.bolAviso==='pendiente')) await bolAvisar(c);
+    const resto=act.filter(c=>c.bolAviso!=='pendiente');
+    if(resto.length){
+      const j=await bolLlamar('estado',[...new Set(resto.flatMap(soDeCamion))],'');
+      for(const c of resto) await bolAplicar(c,j,soDeCamion(c));
+    }
+  }catch(e){ console.warn('bol sync',e); if(manual) toast('No se pudo revisar el envío de BOLs: '+(e.message||e),'error'); }
+  bolBusy=false;
+}
+
 // ══ ROBOT DE CRUCE (GPS) ══
 // Cada 10 min la app (solo editores) manda al puente los links GPS de los camiones despachados sin cruce, recibe la
 // última posición y marca Cruce si la unidad ya está del lado de EE.UU. y al menos a 800 m de la línea.
@@ -2047,7 +2168,7 @@ function gTogC(c,kind){
   const T=TOGS[kind], on=!!c[T.flag], t=c[T.hora]||'';
   if(!on) return `<button class="tg tgc" onclick="gToggleFlag('${c.id}','${kind}')">Pendiente</button>`;
   const deCorreo=kind==='fac'&&c.facturadoPor==='correo', deGps=kind==='cruce'&&c.cruceAuto;
-  return `<button class="tg tgc on ${T.on}" onclick="gPop(event,'${c.id}','${kind}')" title="${T.txt}${deCorreo?' (detectado en el correo a la agencia'+(c.facturaFolio?', folio '+esc(c.facturaFolio):'')+')':''}${deGps?' (detectado por GPS'+(c.gpsUlt&&c.gpsUlt.dir?': '+esc(c.gpsUlt.dir):'')+')':''}: tocar para corregir la hora o quitar la marca">${deCorreo?'✉':deGps?'🛰':'✓'} ${esc(to24(t)||t||T.txt)}</button>`;
+  return `<button class="tg tgc on ${T.on}" onclick="gPop(event,'${c.id}','${kind}')" title="${T.txt}${deCorreo?' (detectado en el correo a la agencia'+(c.facturaFolio?', folio '+esc(c.facturaFolio):'')+')':''}${deGps?' (detectado por GPS'+(c.gpsUlt&&c.gpsUlt.dir?': '+esc(c.gpsUlt.dir):'')+')':''}: ${kind==='desp'&&bolInfo(c)?' · '+esc(bolInfo(c).t):''}: tocar para corregir la hora o quitar la marca">${deCorreo?'✉':deGps?'🛰':'✓'} ${esc(to24(t)||t||T.txt)}${kind==='desp'?esc(bolIcono(c)):''}</button>`;
 }
 function gTog(c,kind,ed,compacto){
   if(ed&&compacto) return gTogC(c,kind);
@@ -2228,10 +2349,10 @@ function dCard(c,ed,hecho,hoy){
   const cli=dUniq(ords.map(o=>o.cliente)).join(' / ')||'–';
   const so=dUniq(ords.map(o=>o.qt)).join(', ')||'–';
   const est=c.estatusCarga||'En espera', listo=est==='Cargado'||est==='Fuera de rampa';
-  const pill=hecho?`<span class="d-pill d-ok">✓ ${esc(to24(c.horaDespacho||'')||'Despachado')}</span>`
+  const pill=hecho?`<span class="d-pill d-ok">✓ ${esc(to24(c.horaDespacho||'')||'Despachado')}</span>${bolPill(c)}`
                   :`<span class="d-pill${listo?' d-listo':''}">${esc(est)}</span>`;
   const atras=!hecho&&c.fecha<hoy?`<span class="d-atras" title="Fecha de carga">${c.fecha===addDays(hoy,-1)?'Ayer':fmtCorta(c.fecha)}</span>`:'';
-  const btn=!ed?'':hecho?`<button class="btn btn-outline btn-sm" onclick="dAbrir('${c.id}',true)">Reenviar</button>`
+  const btn=!ed?'':hecho?(bolCancelable(c)?`<button class="btn btn-outline btn-sm" onclick="bolCancelarId('${c.id}')">Cancelar envío</button> `:'')+`<button class="btn btn-outline btn-sm" onclick="dAbrir('${c.id}',true)">Reenviar</button>`
                         :`<button class="btn btn-primary d-btn" onclick="dAbrir('${c.id}',false)">Despachar</button>`;
   const dato=(l,v)=>`<span><small>${l}</small> ${esc(v||'–')}</span>`;
   return `<div class="d-card${hecho?' d-hecho':''}${!hecho&&!listo?' d-nolisto':''}">
@@ -2382,7 +2503,7 @@ function dEnviar(){
   if(nuevo) Object.assign(u,{despachado:true,horaDespacho:hhmm(),despachadoFecha:today(),despachadoPor:miEmail()});
   if(Object.keys(u).length){
     if(!puedeEditar()){ toast('Tu usuario es de solo lectura','error'); return; }
-    gUpd(DM.id,u).then(ok=>{ if(ok&&nuevo){ toast('Despachado ✓','success'); avisoEvento('despacho',{...c,...u}); } });
+    gUpd(DM.id,u).then(ok=>{ if(ok&&nuevo){ toast('Despachado ✓','success'); avisoEvento('despacho',{...c,...u}); bolAvisar({...c,...u}); } });
   }
   DM.reenvio=true; dBtnLbl();
   // 2) Copiar el texto, por si WhatsApp no lo pega junto con las fotos.
@@ -2562,7 +2683,7 @@ async function panelActualizar(){
   if(!puedeEditar()){ loadCat().then(gRender); toast('El panel ya está al día: se actualiza solo','success'); return; }
   showLoad('Leyendo programa de ventas...');
   try{ await loadCat(); }catch(e){}
-  revisarFacturas(false); revisarGps(false);
+  revisarFacturas(false); revisarGps(false); bolSincronizar(true);
   const r=await revisarVentas(true,null,true);
   hideLoad(); gRender();
   if(!r.ok) return;
@@ -2589,7 +2710,8 @@ function gPop(ev,id,kind){
   const d=document.createElement('div'); d.className='g-pop';
   d.innerHTML=`<div class="g-pop-t">${T.txt}</div>
     <label>Hora <input type="time" value="${to24(c[T.hora])}" onchange="gSetHora('${id}','${T.hora}',this)"/></label>
-    <div class="g-pop-b"><button class="btn btn-outline btn-sm" onclick="gPopQuitar('${id}','${kind}')">Quitar marca</button>
+    ${kind==='desp'&&bolInfo(c)?`<div class="g-pop-n">${bolInfo(c).i} ${esc(bolInfo(c).t)}</div>`:''}
+    <div class="g-pop-b">${kind==='desp'&&bolCancelable(c)?`<button class="btn btn-outline btn-sm" onclick="gPopClose();bolCancelarId('${id}')">Cancelar envío</button>`:''}<button class="btn btn-outline btn-sm" onclick="gPopQuitar('${id}','${kind}')">Quitar marca</button>
     <button class="btn btn-primary btn-sm" onclick="gPopClose()">Listo</button></div>`;
   d.onclick=e=>e.stopPropagation();
   document.body.appendChild(d);
@@ -2662,7 +2784,8 @@ async function gToggleFlag(id,kind){
   if(kind==='fac') u.facturadoPor='';
   if(kind==='cruce') u.cruceAuto=false;
   const ok=await gUpd(id,u);
-  if(ok&&!c[T.flag]&&kind==='desp') avisoEvento('despacho',{...c,...u});
+  if(ok&&!c[T.flag]&&kind==='desp'){ avisoEvento('despacho',{...c,...u}); bolAvisar({...c,...u}); }
+  if(ok&&c[T.flag]&&kind==='desp') bolCancelar(c,false);
   if(ok&&!c[T.flag]&&kind==='cruce') avisoEvento('cruce',{...c,...u});
 }
 async function gEntregado(id){
@@ -2800,6 +2923,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   setInterval(()=>{ if(role==='gerente'&&today()!==panelDia) panelStart(); },60000);
   setInterval(()=>{ if(role) revisarVentas(false); },VENTAS_POLL_MS);
   setInterval(()=>{ if(role==='gerente'&&winOk&&Date.now()-FACT_AT>FACT_POLL_MS) revisarFacturas(false); },30000);
+  setInterval(()=>{ if(role==='gerente'&&winOk&&Date.now()-BOL_AT>BOL_POLL_MS) bolSincronizar(false); },30000);
   setInterval(()=>{ if(role==='gerente'&&winOk&&Date.now()-GPS_AT>GPS_POLL_MS) revisarGps(false); },30000);
   document.addEventListener('visibilitychange',()=>{
     if(document.visibilityState==='visible'&&role&&(!VENTAS.at||Date.now()-VENTAS.at>2*60*1000)) revisarVentas(false);
