@@ -621,8 +621,9 @@ function registrarDespacho_(sos, camionId, email) {
       const f = mapa[so];
       if (f) {
         const estado = String(h.getRange(f, DCOL.ESTADO).getValue());
-        // Ya registrado y vivo, o ya terminado (enviado / sombra / prueba): no se duplica.
-        if (estado !== 'Cancelado') return;
+        // Ya registrado y vivo, o ya enviado de verdad: no se duplica.
+        // Cancelado, Sombra, Prueba enviada, Sin BOL, Sin enviar: un despacho nuevo del mismo SO sí se registra.
+        if (D_ACTIVOS.indexOf(estado) >= 0 || estado === 'Enviado') return;
       }
       h.appendRow([so, camionId, ahora, email, desde, 'Programado', '', ahora, '']);
       const n = h.getLastRow();
