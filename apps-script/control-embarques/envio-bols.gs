@@ -792,15 +792,21 @@ function procesarDespachosAhora() {
 
 /**
  * PRUEBA SIN LA APP: simula que se despachó una orden. Cambia el número y ejecuta
- * desde el editor. La gracia se brinca para que puedas ver el resultado enseguida.
+ * desde el editor. Borra antes cualquier renglón de ese SO en "Despachos app" (para poder
+ * repetir la prueba) y se brinca la gracia para ver el resultado enseguida.
  */
 function simularDespacho() {
-  const SO = '104779'; // <-- cambia por un SO que esté en "Embarques"
-  registrarDespacho_([SO], 'prueba-editor', Session.getEffectiveUser().getEmail());
+  const SO = '104769'; // <-- cambia por un SO que esté en "Pendiente" en "Embarques"
   const h = hojaDespachos_();
+  const datos = h.getDataRange().getValues();
+  for (let r = datos.length - 1; r >= 1; r--) {
+    if (String(datos[r][DCOL.SO - 1]).trim() === SO) h.deleteRow(r + 1);
+  }
+  registrarDespacho_([SO], 'prueba-editor', Session.getEffectiveUser().getEmail());
   h.getRange(mapaDespachos_(h)[SO], DCOL.ENVIAR_DESDE).setValue(new Date());
   procesarDespachosApp_();
-  Logger.log(JSON.stringify(estadosDespacho_([SO])));
+  const res = estadosDespacho_([SO])[SO] || {};
+  Logger.log('Modo: ' + modoEnvio_().toUpperCase() + ' | SO ' + SO + ' -> ' + res.estado + ' | ' + res.nota);
 }
 
 // ===================== DIAGNÓSTICO =====================
