@@ -394,6 +394,8 @@ body{font-family:var(--font);background:var(--bg);color:var(--text);font-size:14
 .d-foto img{width:100%;height:100%;object-fit:cover;display:block;}
 .d-foto button{position:absolute;top:3px;right:3px;background:rgba(0,0,0,.6);color:#fff;border:none;border-radius:50%;width:24px;height:24px;font-size:13px;line-height:24px;cursor:pointer;padding:0;}
 .d-fnota{font-size:11px;color:var(--text3);margin-top:4px;}
+.d-fnota-warn{color:#c0392b;font-weight:600;}
+.d-foto-mal{display:flex;align-items:center;justify-content:center;text-align:center;font-size:10px;line-height:1.2;color:#c0392b;border:1px dashed #c0392b;}
 #desp-modal .modal-actions{position:sticky;bottom:-1.1rem;background:var(--bg2);padding:10px 0 4px;margin-top:.75rem;}
 #desp-modal .modal-actions .btn{padding:10px 16px;font-size:14px;}
 @media(max-width:480px){#despacho-screen .header-date{display:none;}#despacho-screen .app-header{padding:.5rem .75rem;}}
@@ -2453,31 +2455,92 @@ function dBtnLbl(){
   b.textContent=DM.proc>0?'Procesando fotos…':(DM.reenvio?'Compartir':'Despachar y compartir');
   b.disabled=DM.proc>0;
 }
-async function dComprimir(file){
-  // Reduce la foto (máx. 1600 px, JPG) para que WhatsApp la mande rápido. Si algo falla, se usa la original.
+// Topes del navegador para "Compartir": Chrome/Android no manda más de 10 archivos ni más de 50 MB juntos.
+const D_MAX_FOTOS=10, D_MAX_BYTES=45*1024*1024;
+// Fotos HEIC/HEIF (iPhone, o Samsung con "fotos de alta eficiencia"): Chrome no las sabe abrir ni compartir.
+// Solo si aparece una se descarga un convertidor a JPG (una vez por sesión).
+let HEIC_LIB=null;
+function dCargarHeic(){
+  if(window.heic2any) return Promise.resolve(window.heic2any);
+  if(!HEIC_LIB) HEIC_LIB=new Promise((ok,no)=>{
+    const s=document.createElement('script');
+    s.src='https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js';
+    s.onload=()=>window.heic2any?ok(window.heic2any):no(new Error('convertidor no disponible'));
+    s.onerror=()=>{ HEIC_LIB=null; no(new Error('sin internet para convertir HEIC')); };
+    document.head.appendChild(s);
+  });
+  return HEIC_LIB;
+}
+async function dPareceHeic(file){
+  if(/hei[cf]/i.test(file.type||'')||/\.hei[cf]$/i.test(file.name||'')) return true;
   try{
-    const url=URL.createObjectURL(file);
-    const img=await new Promise((ok,no)=>{ const i=new Image(); i.onload=()=>ok(i); i.onerror=no; i.src=url; });
-    const M=1600, k=Math.min(1,M/Math.max(img.naturalWidth,img.naturalHeight));
-    const cv=document.createElement('canvas'); cv.width=Math.round(img.naturalWidth*k); cv.height=Math.round(img.naturalHeight*k);
-    cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height); URL.revokeObjectURL(url);
-    const blob=await new Promise(r=>cv.toBlob(r,'image/jpeg',0.82));
-    if(!blob) return file;
-    return new File([blob],(file.name||'foto').replace(/\.[^.]+$/,'')+'.jpg',{type:'image/jpeg',lastModified:Date.now()});
-  }catch(e){ return file; }
+    const b=new Uint8Array(await file.slice(0,12).arrayBuffer());
+    const s=String.fromCharCode(...b);
+    return s.slice(4,8)==='ftyp'&&/^(hei[cmsx]|hev[cmsx]|mif1|msf1)$/.test(s.slice(8,12));
+  }catch(e){ return false; }
+}
+async function dDecodificar(blob){
+  // Devuelve algo que se puede dibujar en un canvas. createImageBitmap abre más formatos y respeta la orientación.
+  if(window.createImageBitmap){
+    try{ const b=await createImageBitmap(blob); return {src:b,w:b.width,h:b.height,fin:()=>{ try{b.close();}catch(e){} }}; }catch(e){}
+  }
+  const url=URL.createObjectURL(blob);
+  try{
+    const img=await new Promise((ok,no)=>{ const i=new Image(); i.onload=()=>ok(i); i.onerror=()=>no(new Error('no se pudo abrir')); i.src=url; });
+    if(img.decode) await img.decode().catch(()=>{});
+    return {src:img,w:img.naturalWidth,h:img.naturalHeight,fin:()=>URL.revokeObjectURL(url)};
+  }catch(e){ URL.revokeObjectURL(url); throw e; }
+}
+async function dAJpg(blob,nombre){
+  const d=await dDecodificar(blob);
+  try{
+    if(!d.w||!d.h) throw new Error('imagen vacía');
+    const M=1600, k=Math.min(1,M/Math.max(d.w,d.h));
+    const cv=document.createElement('canvas'); cv.width=Math.round(d.w*k); cv.height=Math.round(d.h*k);
+    cv.getContext('2d').drawImage(d.src,0,0,cv.width,cv.height);
+    const out=await new Promise(r=>cv.toBlob(r,'image/jpeg',0.82));
+    cv.width=cv.height=0; // libera memoria del canvas (tablets con poca RAM)
+    if(!out) throw new Error('no se pudo convertir');
+    return new File([out],(nombre||'foto').replace(/\.[^.]+$/,'')+'.jpg',{type:'image/jpeg',lastModified:Date.now()});
+  }finally{ d.fin(); }
+}
+async function dComprimir(file){
+  // Toda foto sale como JPG de máx. 1600 px: así WhatsApp la manda rápido y el teléfono acepta compartirla.
+  // Devuelve {file} si quedó lista, o {file, mal:'motivo'} si no se pudo preparar.
+  const nombre=file.name||('foto-'+Date.now());
+  try{ return {file:await dAJpg(file,nombre)}; }catch(e){}
+  if(await dPareceHeic(file)){
+    try{
+      const conv=await dCargarHeic();
+      let r=await conv({blob:file,toType:'image/jpeg',quality:0.9});
+      if(Array.isArray(r)) r=r[0];
+      return {file:await dAJpg(r,nombre)};
+    }catch(e){ return {file,mal:'Foto HEIC que no se pudo convertir ('+(e&&e.message||e)+')'}; }
+  }
+  return {file,mal:'Formato de foto no compatible'};
 }
 function dAddFotos(inp){
   if(!DM){ inp.value=''; return; }
   const tok=DM.tok, files=[...(inp.files||[])]; inp.value='';
   files.forEach(f=>{
     DM.proc++; dBtnLbl();
-    dComprimir(f).then(nf=>{ if(DM&&DM.tok===tok) DM.fotos.push({file:nf,url:URL.createObjectURL(nf)}); })
-      .finally(()=>{ if(DM&&DM.tok===tok){ DM.proc--; dFotosRender(); dBtnLbl(); } });
+    dComprimir(f).then(r=>{
+      if(!(DM&&DM.tok===tok)) return;
+      DM.fotos.push({file:r.file,url:r.mal?'':URL.createObjectURL(r.file),mal:r.mal||''});
+      if(r.mal) toast('Una foto no se pudo preparar: '+r.mal+'. Quítala o mándala aparte desde WhatsApp.','error');
+    }).finally(()=>{ if(DM&&DM.tok===tok){ DM.proc--; dFotosRender(); dBtnLbl(); } });
   });
 }
 function dFotosRender(){
   const el=document.getElementById('dm-fotos'); if(!el) return;
-  el.innerHTML=DM?DM.fotos.map((f,i)=>`<div class="d-foto"><img src="${f.url}" alt=""/><button onclick="dQuitarFoto(${i})" title="Quitar">✕</button></div>`).join(''):'';
+  el.innerHTML=DM?DM.fotos.map((f,i)=>`<div class="d-foto${f.mal?' d-foto-mal':''}">${f.mal?`<span title="${esc(f.mal)}">⚠<br>No se puede enviar</span>`:`<img src="${f.url}" alt=""/>`}<button onclick="dQuitarFoto(${i})" title="Quitar">✕</button></div>`).join(''):'';
+  const n=document.getElementById('dm-fnota');
+  if(n){
+    const extra=DM&&DM.fotos.length>D_MAX_FOTOS;
+    n.textContent=extra?`Llevas ${DM.fotos.length} fotos: el teléfono solo deja compartir ${D_MAX_FOTOS} a la vez. Se mandarán las primeras ${D_MAX_FOTOS}.`
+                       :'Las fotos no se guardan en la app: solo se usan para compartir y se borran al cerrar.';
+    n.classList.toggle('d-fnota-warn',!!extra);
+  }
 }
 function dQuitarFoto(i){ if(!DM) return; const f=DM.fotos.splice(i,1)[0]; if(f) URL.revokeObjectURL(f.url); dFotosRender(); }
 function dCerrar(){
@@ -2491,7 +2554,7 @@ function dCerrar(){
 function dEnviar(){
   if(!DM) return; const c=TRK[DM.id]; if(!c) return;
   if(DM.proc>0){ toast('Espera a que terminen de cargar las fotos'); return; }
-  const v=dVals(), txt=document.getElementById('dm-msg').value.trim(), files=DM.fotos.map(f=>f.file);
+  const v=dVals(), txt=document.getElementById('dm-msg').value.trim();
   if(v.gps&&!/^https?:\/\/\S+$/i.test(v.gps)){ toast('El link GPS no parece un link (debe empezar con http)','error'); return; }
   // 1) Guardar. No se espera la respuesta antes de compartir: el navegador solo deja abrir "Compartir" justo al tocar el botón.
   const u={};
@@ -2509,13 +2572,30 @@ function dEnviar(){
   // 2) Copiar el texto, por si WhatsApp no lo pega junto con las fotos.
   try{ if(navigator.clipboard&&txt) navigator.clipboard.writeText(txt).catch(()=>{}); }catch(e){}
   // 3) Abrir "Compartir" del teléfono.
-  let data=null;
-  if(files.length&&navigator.canShare&&navigator.canShare({files})) data={files,text:txt};
-  else if(navigator.share) data={text:txt};
-  if(!data){ toast('Este dispositivo no permite compartir directo: el texto quedó copiado, pégalo en WhatsApp.'); return; }
-  if(files.length&&!data.files) toast('Este dispositivo no comparte fotos desde la app: adjúntalas desde la galería en WhatsApp.');
+  // Antes, si UNA foto no era compartible (p. ej. HEIC de la galería) el teléfono rechazaba todas y solo salía el texto.
+  // Ahora se revisa foto por foto: se mandan las que sí se pueden (hasta 10 / 45 MB) y se avisa de las que no.
+  if(!navigator.share){ toast('Este dispositivo no permite compartir directo: el texto quedó copiado, pégalo en WhatsApp.'); return; }
+  const files=[]; let bytes=0, malas=0, sobran=0;
+  const conArchivos=!!navigator.canShare&&!DM.soloTexto;
+  if(conArchivos) DM.fotos.forEach(f=>{
+    let ok=!f.mal; try{ ok=ok&&navigator.canShare({files:[f.file]}); }catch(e){ ok=false; }
+    if(!ok){ malas++; return; }
+    if(files.length>=D_MAX_FOTOS||bytes+f.file.size>D_MAX_BYTES){ sobran++; return; }
+    files.push(f.file); bytes+=f.file.size;
+  });
+  let juntas=files.length>0; try{ juntas=juntas&&navigator.canShare({files}); }catch(e){ juntas=false; }
+  const data=juntas?{files,text:txt}:{text:txt};
+  if(DM.fotos.length&&!conArchivos&&!DM.soloTexto) toast('Este dispositivo no comparte fotos desde la app: adjúntalas desde la galería en WhatsApp.');
+  else if(DM.fotos.length&&!juntas&&!DM.soloTexto) toast('El teléfono no aceptó las fotos: se comparte solo el texto. Adjúntalas desde la galería en WhatsApp.','error');
+  else if(malas||sobran) toast([malas?`${malas} foto${malas>1?'s':''} no se ${malas>1?'pudieron':'pudo'} adjuntar`:'',sobran?`${sobran} no cupieron (máx. ${D_MAX_FOTOS} por envío)`:''].filter(Boolean).join(' · ')+'. Mándalas aparte desde WhatsApp.');
+  const conFotos=!!data.files;
   navigator.share(data).then(()=>dCerrar()).catch(e=>{
     if(e&&e.name==='AbortError') toast('No se compartió. Toca "Compartir" para intentarlo de nuevo.');
+    else if(conFotos){
+      // El teléfono rechazó las fotos al momento de mandarlas: el siguiente toque comparte solo el texto.
+      if(DM) DM.soloTexto=true;
+      toast('El teléfono rechazó las fotos ('+(e&&e.message||e)+'). Toca "Compartir" otra vez para mandar solo el texto.','error');
+    }
     else toast('No se pudo compartir: '+(e&&e.message||e),'error');
   });
 }
