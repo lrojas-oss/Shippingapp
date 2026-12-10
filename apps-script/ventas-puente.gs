@@ -144,23 +144,31 @@ function agrupar_(filas, tz, desde, hasta) {
     if (cosecha < desde || cosecha > hasta) { bloqueAnterior = null; return; }
 
     let so = soTxt(r['SO']);
-    // "PENDIENTE"/"PEND..." y "HOLD" son el mismo caso: todavía no hay número de SO real.
-    const pendiente = !so || /^(pend|hold)/i.test(so);
+    // Renglón cancelado por ventas: no es orden.
+    if (/^cancel/i.test(so)) { bloqueAnterior = null; return; }
+    // SO real = solo dígitos (p. ej. 104746). Cualquier otra cosa es un número que ventas
+    // todavía no asigna: vacío, "PENDIENTE", "HOLD", "SO ######", "SO1 ######", "SO2 #######"...
+    // (antes solo se reconocían PEND/HOLD y los "SO1 ######" de distintos clientes se juntaban en un solo camión).
+    const pendiente = !/^\d+$/.test(so);
     const destino = txt(r['Destination']);
     let key;
     if (!pendiente) {
       key = 'SO:' + so;
     } else {
-      // Mismo bloque contiguo en la misma hoja = misma orden pendiente
-      const base = 'PEND:' + r._hoja + '|' + cosecha + '|' + cliente + '|' + destino;
-      if (bloqueAnterior && bloqueAnterior.base === base && bloqueAnterior.fila === r._fila - 1) {
-        key = bloqueAnterior.key;
+      // Etiqueta que puso ventas ("SO1 ######"): separa las órdenes del mismo cliente y día.
+      const etiqueta = so.toUpperCase().replace(/\s+/g, ' ');
+      const generica = !etiqueta || /^(PEND\w*|HOLD)$/.test(etiqueta);
+      const base = 'PEND:' + r._hoja + '|' + cosecha + '|' + cliente + '|' + destino + (generica ? '' : '|' + etiqueta);
+      if (!generica) {
+        key = base; // misma etiqueta, misma pestaña, día, cliente y destino = misma orden
+      } else if (bloqueAnterior && bloqueAnterior.base === base && bloqueAnterior.fila === r._fila - 1) {
+        key = bloqueAnterior.key; // sin etiqueta: el bloque de filas contiguas es la orden
       } else {
         contPend[base] = (contPend[base] || 0) + 1;
         key = base + '|' + contPend[base];
       }
       bloqueAnterior = { base: base, key: key, fila: r._fila };
-      so = 'PENDIENTE';
+      so = so || 'PENDIENTE';
     }
     if (!pendiente) bloqueAnterior = null;
 
