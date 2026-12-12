@@ -36,14 +36,17 @@ const RB_RADIO_DEF = 500;                     // metros
 // Catálogo inicial (se guarda en config/destinos la primera vez). Después se edita desde la app.
 // claves: palabras que aparecen en la columna Destination de ventas. clientes: si se indica, solo aplica a esos clientes.
 const RB_DESTINOS_INICIALES = [
-  { id: 'fex-salinas', nombre: 'Fresh Express Salinas', dir: '900 Blanco Rd, Salinas, CA 93901', claves: ['salinas'], clientes: ['fresh express'], radio: 500 },
-  { id: 'fex-yuma', nombre: 'Fresh Express Yuma', dir: 'Cattle Dr, Yuma, AZ 85365', claves: ['yuma'], clientes: ['fresh express'], radio: 600 },
-  { id: 'legacy-yuma', nombre: 'Legacy Cooling Yuma', dir: '3773 E 43rd St, Yuma, AZ 85365', claves: ['legacy'], clientes: [], radio: 250 },
-  { id: 'ayc-yuma', nombre: 'Azzopardi Yuma Cooling (Martori)', dir: '3841 E 43rd St, Yuma, AZ 85365', claves: ['ayc', 'azzopardi'], clientes: [], radio: 250 },
-  { id: 'bsk-oxnard', nombre: 'Boskovich Oxnard', dir: '711 Diaz Ave, Oxnard, CA 93030', claves: ['oxnard'], clientes: [], radio: 500 },
-  { id: 'bal-fresno', nombre: 'Baloian Fresno', dir: '446 N Blythe Ave, Fresno, CA 93706', claves: ['fresno'], clientes: [], radio: 500 },
-  { id: 'omf-coachella', nombre: 'Ocean Mist Coachella', dir: '', claves: ['coachella'], clientes: [], radio: 500 },
-  { id: 'bal-thermal', nombre: 'Baloian Thermal', dir: '', claves: ['thermal'], clientes: [], radio: 500 }
+  // Fresh Express Salinas tiene dos puntos válidos: la planta (dirección de los BOL) y su cooler, donde casi siempre los mandan.
+  { id: 'fex-salinas-planta', nombre: 'Fresh Express Salinas (planta)', dir: '900 E Blanco Rd, Salinas, CA 93901', lat: 36.6514837, lng: -121.6366717, geoTipo: 'ROOFTOP', claves: ['salinas'], clientes: ['fresh express'], radio: 500 },
+  { id: 'fex-salinas-cooler', nombre: 'Fresh Express Salinas (cooler)', dir: '', lat: 36.646571423876175, lng: -121.63515698312104, geoTipo: 'MANUAL', claves: ['salinas'], clientes: ['fresh express'], radio: 500 },
+  { id: 'fex-yuma', nombre: 'Fresh Express Yuma', dir: 'Cattle Dr, Yuma, AZ 85365', lat: 32.735551351580696, lng: -114.5231683680081, geoTipo: 'MANUAL', claves: ['yuma'], clientes: ['fresh express'], radio: 500 },
+  // Legacy y Azzopardi están en el mismo predio (puertas contiguas) y los choferes se confunden: radios amplios aunque se enciman.
+  { id: 'legacy-yuma', nombre: 'Legacy Cooling Yuma', dir: '3773 E 43rd St, Yuma, AZ 85365', lat: 32.648932, lng: -114.570178, geoTipo: 'ROOFTOP', claves: ['legacy'], clientes: [], radio: 400 },
+  { id: 'ayc-yuma', nombre: 'Azzopardi Yuma Cooling (Martori)', dir: '3841 E 43rd St, Yuma, AZ 85365', lat: 32.6488392, lng: -114.5685114, geoTipo: 'ROOFTOP', claves: ['ayc', 'azzopardi'], clientes: [], radio: 400 },
+  { id: 'bsk-oxnard', nombre: 'Boskovich Oxnard', dir: '711 Diaz Ave, Oxnard, CA 93030', lat: 34.1941534, lng: -119.1683342, geoTipo: 'ROOFTOP', claves: ['oxnard'], clientes: [], radio: 500 },
+  { id: 'bal-fresno', nombre: 'Baloian Fresno', dir: '446 N Blythe Ave, Fresno, CA 93706', lat: 36.7438248, lng: -119.869684, geoTipo: 'ROOFTOP', claves: ['fresno'], clientes: [], radio: 500 },
+  { id: 'omf-coachella', nombre: 'Ocean Mist Coachella', dir: '', lat: 33.66889512577157, lng: -116.15277142432156, geoTipo: 'MANUAL', claves: ['coachella'], clientes: [], radio: 500 },
+  { id: 'bal-thermal', nombre: 'Baloian Thermal', dir: '', lat: 33.62987209275085, lng: -116.12855397210242, geoTipo: 'MANUAL', claves: ['thermal'], clientes: [], radio: 500 }
 ];
 
 // ══ Activador ══
@@ -71,6 +74,12 @@ function revisarDestinos() {
     console.log((d.lat ? '✅ ' : '⚠️ ') + d.nombre + ' | ' + (d.dir || '(sin dirección)') + ' | radio ' + (d.radio || RB_RADIO_DEF) + ' m' +
       (d.lat ? ' | https://www.google.com/maps?q=' + d.lat + ',' + d.lng + ' | precisión: ' + (d.geoTipo || 'manual') : ''));
   });
+}
+// Reemplaza el catálogo guardado (config/destinos) por RB_DESTINOS_INICIALES. Después los cambios se hacen en la app → 📍 Destinos.
+function reiniciarDestinos() {
+  fsPatch_('config/destinos', { lista: RB_DESTINOS_INICIALES, actualizado: new Date().toISOString(), actualizadoPor: 'reiniciarDestinos' });
+  console.log('Catálogo cargado: ' + RB_DESTINOS_INICIALES.length + ' destinos');
+  revisarDestinos();
 }
 // 3) Una corrida del robot con el detalle en el registro (no cambia el modo).
 function probarRobot() { robotGps(true); }
@@ -126,7 +135,7 @@ function revisarCamion_(c, p, destinos, modo, ahora, res, log) {
   const u = {};
   const estadoLink = !p ? 'error' : p.ok ? 'ok' : (p.vencido ? 'vencido' : 'error');
   if (estadoLink === 'vencido') res.vencidos++;
-  const dest = destinoDe_(c, destinos);
+  const dest = destinoDe_(c, destinos, p);
   if (!dest) res.sinDestino++;
   let info = { t: 0, link: estadoLink, at: ahora, destino: dest ? dest.nombre : '' };
   let dentro = false, cruzo = false;
@@ -209,9 +218,18 @@ function cargarDestinos_() {
 function norm_(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim(); }
 
 // Busca el destino del camión en el catálogo: la clave más larga que aparezca en "destino" de sus órdenes
-// (y que el cliente coincida, si el destino lo restringe).
-function destinoDe_(c, destinos) {
-  let mejor = null, largo = 0;
+// (y que el cliente coincida, si el destino lo restringe). Si varios puntos empatan (p. ej. planta y cooler de
+// Fresh Express Salinas), cualquiera vale: se usa el más cercano a la unidad.
+function destinoDe_(c, destinos, p) {
+  const t = destinosDe_(c, destinos);
+  if (t.length < 2 || !p || !isFinite(p.lat)) return t[0] || null;
+  const ub = t.filter(function (d) { return isFinite(d.lat) && d.lat; });
+  if (!ub.length) return t[0];
+  ub.sort(function (a, b) { return haversine_(p.lat, p.lng, a.lat, a.lng) - haversine_(p.lat, p.lng, b.lat, b.lng); });
+  return ub[0];
+}
+function destinosDe_(c, destinos) {
+  let mejor = [], largo = 0;
   (c.ordenes || []).forEach(function (o) {
     const dn = norm_(o.destino), cl = norm_(o.cliente);
     if (!dn) return;
@@ -220,7 +238,9 @@ function destinoDe_(c, destinos) {
       if ((d.clientes || []).length && !d.clientes.some(function (x) { return x && cl.indexOf(norm_(x)) >= 0; })) return;
       (d.claves || []).forEach(function (k) {
         k = norm_(k);
-        if (k && dn.indexOf(k) >= 0 && k.length > largo) { mejor = d; largo = k.length; }
+        if (!k || dn.indexOf(k) < 0) return;
+        if (k.length > largo) { mejor = [d]; largo = k.length; }
+        else if (k.length === largo && mejor.indexOf(d) < 0) mejor.push(d);
       });
     });
   });
