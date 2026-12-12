@@ -1,6 +1,8 @@
 // Envía notificaciones push (Web Push) a los dispositivos suscritos.
 // La app la llama al marcar un despacho o al detectar un cruce; solo acepta sesiones de la empresa.
 // La clave privada VAPID vive en la variable de entorno VAPID_PRIVATE_KEY de Vercel (nunca en el código).
+// El robot GPS 24/7 (Apps Script) no tiene sesión: se identifica con la llave ROBOT_KEY (variable de entorno de Vercel
+// y propiedad del script, deben ser iguales).
 const webpush = require('web-push');
 
 const FIREBASE_API_KEY = 'AIzaSyCy_vgYncZv48qTf5sPXgZeRdOSu_CgUE8';
@@ -32,7 +34,8 @@ module.exports = async (req, res) => {
   if (req.method !== 'POST') { res.status(405).json({ ok: false, error: 'Solo POST' }); return; }
   try {
     const b = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
-    const email = await verificar(b.idToken);
+    const robot = process.env.ROBOT_KEY;
+    const email = (robot && b.robotKey && b.robotKey === robot) ? 'robot-gps' : await verificar(b.idToken);
     const priv = process.env.VAPID_PRIVATE_KEY;
     if (!priv) throw new Error('Falta VAPID_PRIVATE_KEY en Vercel');
     webpush.setVapidDetails('mailto:lrojas@harvesttekmex.com', VAPID_PUBLICA, priv);

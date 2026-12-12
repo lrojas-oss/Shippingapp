@@ -417,6 +417,21 @@ body{font-family:var(--font);background:var(--bg);color:var(--text);font-size:14
 
 /* ── Avisos (push) ── */
 #avisos-modal .modal-box{max-width:460px;}
+#dst-modal .modal-box{max-width:640px;}
+.tag-sombra{font-size:10px;color:var(--text3);margin-left:4px;white-space:nowrap;cursor:help;}
+.dst-robot{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:.5rem 0 .25rem;}
+.dst-robot .tg.sel{background:var(--accent);color:#fff;border-color:var(--accent);}
+.dst-est{font-size:12px;color:var(--text3);margin-bottom:.75rem;}
+.dst-item{border:1px solid var(--border);border-radius:10px;padding:.6rem .75rem;margin-bottom:.5rem;}
+.dst-item.off{opacity:.55;}
+.dst-head{display:flex;justify-content:space-between;gap:8px;align-items:center;font-weight:600;font-size:14px;}
+.dst-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;margin-top:.5rem;font-size:12px;}
+.dst-grid label{display:flex;flex-direction:column;gap:2px;color:var(--text3);}
+.dst-grid label.full{grid-column:1/-1;}
+.dst-grid input{font-size:13px;padding:5px 7px;border:1px solid var(--border2);border-radius:6px;background:var(--bg);color:var(--text);font-family:var(--font);}
+.dst-ok{font-size:12px;font-weight:500;}
+.dst-ok a{color:var(--accent);}
+@media(max-width:560px){.dst-grid{grid-template-columns:1fr;}}
 .av-p{font-size:14px;line-height:1.5;margin:0 0 .75rem;color:var(--text);}
 .av-ol{font-size:14px;line-height:1.6;margin:0 0 .5rem 1.1rem;padding:0;}
 .av-chk{display:flex;gap:8px;align-items:flex-start;font-size:14px;margin:.5rem 0;cursor:pointer;}
@@ -588,8 +603,9 @@ body{font-family:var(--font);background:var(--bg);color:var(--text);font-size:14
     <button class="btn btn-outline btn-sm" onclick="exportCSV()">↓ Excel / CSV</button>
     <button class="btn btn-outline btn-sm solo-ed hidden" onclick="abrirManual()">+ Camión manual</button>
     <button class="btn btn-outline btn-sm solo-ed hidden" onclick="irDespacho()">🚚 Perfil despacho</button>
-    <button class="btn btn-outline btn-sm" onclick="abrirAvisos()" title="Avisos en este dispositivo cuando se despacha o cruza un camión">🔔 Avisos</button>
+    <button class="btn btn-outline btn-sm" onclick="abrirAvisos()" title="Avisos en este dispositivo cuando se despacha, cruza o llega un camión">🔔 Avisos</button>
     <button class="btn btn-outline btn-sm solo-admin hidden" onclick="abrirUsuarios()">👥 Usuarios</button>
+    <button class="btn btn-outline btn-sm solo-admin hidden" onclick="abrirDestinos()" title="Geocercas de los destinos y modo del robot GPS 24/7">📍 Destinos</button>
     <span id="pan-status" style="font-size:11px;color:var(--text3);margin-left:auto"></span>
   </div>
   <div id="pan-banner" class="ventas-banner hidden"></div>
@@ -600,7 +616,7 @@ body{font-family:var(--font);background:var(--bg);color:var(--text);font-size:14
     <div class="kpi-card"><div class="kpi-label">Despachados</div><div class="kpi-value" id="k-despachados">–</div></div>
     <div class="kpi-card"><div class="kpi-label">Cruzados</div><div class="kpi-value" id="k-cruzados">–</div></div>
     <div class="kpi-card"><div class="kpi-label">Pend. cruce</div><div class="kpi-value" id="k-pendientes">–</div></div>
-    <div class="kpi-card"><div class="kpi-label">Entregados</div><div class="kpi-value" id="k-entregados">–</div></div>
+    <div class="kpi-card"><div class="kpi-label">🏁 Llegaron</div><div class="kpi-value" id="k-entregados">–</div></div>
   </div>
   <div class="dash-section">
     <div class="dash-section-title">Carga de ayer / pendientes de días anteriores <span class="sec-n" id="n-pend"></span></div>
@@ -622,7 +638,7 @@ body{font-family:var(--font);background:var(--bg);color:var(--text);font-size:14
       <input type="date" id="desp-fecha" onchange="despFiltro()"/>
       <button class="btn btn-outline btn-sm" id="desp-clear" onclick="document.getElementById('desp-fecha').value='';despFiltro()">Ver todo</button>
       <button class="btn btn-outline btn-sm" onclick="exportDespachadosHistorial()">↓ Historial completo (Excel/CSV)</button>
-      <span class="desp-filtros"><label><input type="checkbox" id="desp-solo-pend" onchange="despFiltro()"/> Solo pendientes de entrega</label></span>
+      <span class="desp-filtros"><label><input type="checkbox" id="desp-solo-pend" onchange="despFiltro()"/> Solo sin llegada</label></span>
     </div>
     <div class="desp-history" id="desp-history">
       <table class="dash-table grid desp-table" id="g-desp"></table>
@@ -656,6 +672,15 @@ body{font-family:var(--font);background:var(--bg);color:var(--text);font-size:14
     </div>
   </div>
   <div class="d-wrap" id="d-lista"></div>
+</div>
+
+<!-- DESTINOS (geocercas) Y ROBOT GPS 24/7 -->
+<div class="modal-overlay hidden" id="dst-modal">
+  <div class="modal-box">
+    <div class="modal-title">📍 Destinos y robot GPS</div>
+    <div class="modal-sub">El robot revisa los links GPS cada 10 min, aunque nadie tenga la app abierta. Marca <b>Llegada</b> cuando la unidad está dentro del círculo de su destino en dos revisiones seguidas.</div>
+    <div id="dst-body"><div class="d-vacio">Cargando…</div></div>
+  </div>
 </div>
 
 <div class="modal-overlay hidden" id="avisos-modal">
@@ -1803,18 +1828,19 @@ function avRender(){
     b.innerHTML='<p class="av-p">Los avisos están <b>bloqueados</b> para esta página en este dispositivo. Actívalos en la configuración del navegador (permisos del sitio → Notificaciones → Permitir) y vuelve a abrir esta ventana.</p>';
     return;
   }
-  const ev=(AV_DOC&&AV_DOC.eventos)||{despacho:true,cruce:true};
+  const ev=(AV_DOC&&AV_DOC.eventos)||{despacho:true,cruce:true,llegada:true};
   const activo=!!(AV_SUB&&AV_DOC);
   b.innerHTML=`<p class="av-p">${activo?'✅ Avisos <b>activos</b> en este dispositivo ('+esc(AV_DOC.dispositivo||avDispositivo())+').':'Recibe un aviso en este dispositivo, aunque la app esté cerrada, cuando:'}</p>
     <label class="av-chk"><input type="checkbox" id="av-desp" ${ev.despacho!==false?'checked':''} ${activo?'onchange="avGuardarEventos()"':''}/> 🚚 Se despacha un camión <small>(no te avisa de los que despachas tú)</small></label>
     <label class="av-chk"><input type="checkbox" id="av-cruce" ${ev.cruce!==false?'checked':''} ${activo?'onchange="avGuardarEventos()"':''}/> 🛰 Un camión cruza la frontera</label>
+    <label class="av-chk"><input type="checkbox" id="av-llegada" ${ev.llegada!==false?'checked':''} ${activo?'onchange="avGuardarEventos()"':''}/> 🏁 Un camión llega a su destino <small>(detectado por GPS)</small></label>
     <div class="modal-actions" style="flex-wrap:wrap">
       ${activo?'<button class="btn btn-outline" onclick="avDesactivar()">Desactivar aquí</button><button class="btn btn-outline" onclick="avProbar()">Probar aviso</button>':''}
       <button class="btn btn-outline" onclick="cerrarAvisos()">Cerrar</button>
       ${activo?'':'<button class="btn btn-primary" onclick="avActivar()">Activar avisos aquí</button>'}
     </div>`;
 }
-function avEventosUI(){ return {despacho:!!document.getElementById('av-desp')?.checked,cruce:!!document.getElementById('av-cruce')?.checked}; }
+function avEventosUI(){ return {despacho:!!document.getElementById('av-desp')?.checked,cruce:!!document.getElementById('av-cruce')?.checked,llegada:!!document.getElementById('av-llegada')?.checked}; }
 async function avActivar(){
   try{
     const perm=await Notification.requestPermission();
@@ -1853,7 +1879,7 @@ async function avEnviar(subs,titulo,cuerpo,tag){
 }
 async function avProbar(){
   if(!AV_DOC) return;
-  try{ const j=await avEnviar([AV_DOC],'🔔 Prueba de avisos','Así te van a llegar los avisos de despacho y cruce.','prueba'); toast(j.enviados?'Aviso enviado: debe llegar en unos segundos':'No se pudo entregar el aviso',j.enviados?'success':'error'); }
+  try{ const j=await avEnviar([AV_DOC],'🔔 Prueba de avisos','Así te van a llegar los avisos de despacho, cruce y llegada.','prueba'); toast(j.enviados?'Aviso enviado: debe llegar en unos segundos':'No se pudo entregar el aviso',j.enviados?'success':'error'); }
   catch(e){ toast('Error al probar: '+e.message,'error'); }
 }
 function avTexto(ev,c){
@@ -2151,13 +2177,13 @@ const GCOLS={
   desp:['cliente','so','despf','producto','comentario','tarimas','destino','entrega','transp','caja','truck','fac','desp','cruce','entregado']
 };
 const GLBL={cliente:'Cliente',so:'SO',fecha:'Carga',despf:'Despacho',producto:'Producto',comentario:'Comentario',tarimas:'Tarimas',destino:'Destino',entrega:'Entrega',
-  transp:'Transportista',caja:'Eco Caja',truck:'Eco Truck',rampa:'Rampa',estatus:'Estatus Carga',fac:'Facturado',desp:'Despacho',cruce:'Cruce',entregado:'Entregado'};
+  transp:'Transportista',caja:'Eco Caja',truck:'Eco Truck',rampa:'Rampa',estatus:'Estatus Carga',fac:'Facturado',desp:'Despacho',cruce:'Cruce',entregado:'Llegada'};
 const GLOCK=new Set(['cliente','so','fecha','despf','producto','tarimas','destino','entrega']);
 // En Despachados el camión ya salió: transportista y cajas quedan bloqueados; solo se marcan facturado, despacho, cruce y entrega.
 const GLOCK_DESP=new Set(['transp','caja','truck']);
 function gLock(k,sec){ return GLOCK.has(k)||(sec==='desp'&&GLOCK_DESP.has(k)); }
 function gCls(k,sec){ return (k==='producto'?'c-prod ':'')+(k==='cliente'?'st1 ':k==='so'?'st2 mono ':'')+(gLock(k,sec)?'lock':(k==='comentario'?'coment-cell':''))+(['fecha','despf','tarimas','entrega'].includes(k)?' mono':'')+(['estatus','fac','desp','cruce','entregado'].includes(k)?' tgc-cell':''); }
-const GLBL_CORTO={despf:'Fecha',tarimas:'Tar.',comentario:'Coment.',transp:'Transp.',caja:'Caja',truck:'Truck',estatus:'Estatus',fac:'Factura',desp:'Despacho',cruce:'Cruce',entregado:'Entregado'};
+const GLBL_CORTO={despf:'Fecha',tarimas:'Tar.',comentario:'Coment.',transp:'Transp.',caja:'Caja',truck:'Truck',estatus:'Estatus',fac:'Factura',desp:'Despacho',cruce:'Cruce',entregado:'Llegada'};
 function gHead(sec){ return '<tr>'+GCOLS[sec].map(k=>`<th class="${gCls(k,sec)}" data-k="${k}" title="${GLBL[k]}">${GLBL_CORTO[k]||GLBL[k]}</th>`).join('')+'</tr>'; }
 
 const TOGS={
@@ -2170,7 +2196,7 @@ function gTogC(c,kind){
   const T=TOGS[kind], on=!!c[T.flag], t=c[T.hora]||'';
   if(!on) return `<button class="tg tgc" onclick="gToggleFlag('${c.id}','${kind}')">Pendiente</button>`;
   const deCorreo=kind==='fac'&&c.facturadoPor==='correo', deGps=kind==='cruce'&&c.cruceAuto;
-  return `<button class="tg tgc on ${T.on}" onclick="gPop(event,'${c.id}','${kind}')" title="${T.txt}${deCorreo?' (detectado en el correo a la agencia'+(c.facturaFolio?', folio '+esc(c.facturaFolio):'')+')':''}${deGps?' (detectado por GPS'+(c.gpsUlt&&c.gpsUlt.dir?': '+esc(c.gpsUlt.dir):'')+')':''}: ${kind==='desp'&&bolInfo(c)?' · '+esc(bolInfo(c).t):''}: tocar para corregir la hora o quitar la marca">${deCorreo?'✉':deGps?'🛰':'✓'} ${esc(to24(t)||t||T.txt)}${kind==='desp'?esc(bolIcono(c)):''}</button>`;
+  return `<button class="tg tgc on ${T.on}" onclick="gPop(event,'${c.id}','${kind}')" title="${T.txt}${deCorreo?' (detectado en el correo a la agencia'+(c.facturaFolio?', folio '+esc(c.facturaFolio):'')+')':''}${deGps?' (detectado por GPS'+(c.cruceAprox?', hora aproximada: se vio ya en el destino':'')+(c.gpsUlt&&c.gpsUlt.dir?': '+esc(c.gpsUlt.dir):'')+')':''}: ${kind==='desp'&&bolInfo(c)?' · '+esc(bolInfo(c).t):''}: tocar para corregir la hora o quitar la marca">${deCorreo?'✉':deGps?'🛰':'✓'} ${esc(to24(t)||t||T.txt)}${kind==='desp'?esc(bolIcono(c)):''}</button>`;
 }
 function gTog(c,kind,ed,compacto){
   if(ed&&compacto) return gTogC(c,kind);
@@ -2214,14 +2240,19 @@ function gCell(c,k,sec,ed){
     case 'fac': return gTog(c,'fac',ed,true);
     case 'desp': return gTog(c,'desp',ed,true);
     case 'cruce': return gTog(c,'cruce',ed,true);
-    case 'entregado':
-      if(!ed) return `<span class="status-pill ${c.entregado?'status-si':'status-pendiente'}">${c.entregado?'✓ Entregado':'Pendiente'}</span>`;
+    case 'entregado': {
+      // "Llegada" (antes "Entregado"): los datos siguen en los campos entregado* para no perder el historial.
+      const auto=c.entregadoPor==='gps', ic=auto?'🛰':'✓';
+      const tit=c.entregado?`Llegó ${fmtEntrega(c.entregadoFecha)} ${esc(c.entregadoHora||'')}${auto?' · detectado por GPS'+(c.llegadaDestino?' en '+esc(c.llegadaDestino):''):' · marcado por '+esc(c.entregadoPor||'')}`:'';
+      const sombra=!c.entregado&&c.llegadaSombra?`<span class="tag-sombra" title="Modo sombra: el robot habría marcado la llegada ${fmtEntrega(c.llegadaSombra.fecha)} ${esc(c.llegadaSombra.hora||'')} (${esc(c.llegadaSombra.destino||'')})">👁 ${esc(c.llegadaSombra.hora||'')}</span>`:'';
+      if(!ed) return `<span class="status-pill ${c.entregado?'status-si':'status-pendiente'}" title="${tit}">${c.entregado?ic+' '+fmtCorta(c.entregadoFecha)+' '+esc(c.entregadoHora||''):'Pendiente'}</span>`+sombra;
       if(sec==='desp') return c.entregado
-        ?`<button class="tg tgc on status-si" onclick="gPop(event,'${id}','ent')" title="Entregado ${fmtEntrega(c.entregadoFecha)} ${esc(c.entregadoHora||'')} · marcado por ${esc(c.entregadoPor||'')}">✓ ${fmtCorta(c.entregadoFecha)}</button>`
-        :`<button class="tg tgc" onclick="gEntregado('${id}')">Pendiente</button>`;
+        ?`<button class="tg tgc on status-si" onclick="gPop(event,'${id}','ent')" title="${tit}: tocar para corregir la hora o quitar la marca">${ic} ${fmtCorta(c.entregadoFecha)} ${esc(c.entregadoHora||'')}</button>`
+        :`<button class="tg tgc" onclick="gEntregado('${id}')">Pendiente</button>`+sombra;
       return c.entregado
-        ?`<button class="btn-entregado done" onclick="gEntregado('${id}')" title="Entregado ${fmtEntrega(c.entregadoFecha)} ${esc(c.entregadoHora||'')} · marcado por ${esc(c.entregadoPor||'')}">✓ Entregado</button>`
-        :`<button class="btn-entregado" onclick="gEntregado('${id}')">☐ Entregado</button>`;
+        ?`<button class="btn-entregado done" onclick="gEntregado('${id}')" title="${tit}">${ic} Llegó</button>`
+        :`<button class="btn-entregado" onclick="gEntregado('${id}')">☐ Llegada</button>`+sombra;
+    }
   }
   return '';
 }
@@ -2264,10 +2295,8 @@ function gTruckHtml(c,sec,ed){
   let h=`<tr class="g-row${open?' g-open':''}${pr?' g-'+pr.nivel:''}"${pr?` data-urg="1"`:''}>`+cols.map(k=>{
     let extra='';
     if(k==='destino'&&pr) extra=`<span class="tag-urg ${pr.nivel}" title="${esc(pr.texto)}">${pr.nivel==='tarde'?'⚠ Tarde':'⚡ Urgente'}</span>`;
-    if(k==='cruce'&&c.linkGps&&!c.cruceListo){
-      const venc=c.linkGpsEstado==='vencido';
-      extra=`<a class="tag-gps" href="${esc(c.linkGps)}" target="_blank" rel="noopener" title="${venc?'Link GPS vencido: pedir uno nuevo al transportista':'Abrir GPS del viaje'+(c.gpsUlt&&c.gpsUlt.dir?' · '+esc(c.gpsUlt.dir):'')}" onclick="event.stopPropagation()">${venc?'⚠️':'📍'}</a>`;
-    }
+    if(k==='cruce'&&c.linkGps&&!c.cruceListo) extra=gpsTag(c);
+    if(k==='entregado'&&c.linkGps&&c.cruceListo&&!c.entregado) extra=gpsTag(c);
     if(k==='destino'&&c.ventasAviso?.fuera) extra+='<span class="tag-fuera" title="Este SO ya no aparece en la hoja de ventas">No está en programa</span>';
     return `<td class="${gCls(k,sec)}">${gCell(c,k,sec,ed)}${extra}</td>`;
   }).join('')+'</tr>';
@@ -2780,7 +2809,7 @@ async function gUpd(id,u){
   try{ await col().doc(id).update(u); return true; }
   catch(e){ toast('No se pudo guardar: '+e.message,'error'); gRender(); return false; }
 }
-const POPK={fac:{...TOGS.fac},desp:{...TOGS.desp},cruce:{...TOGS.cruce},ent:{flag:'entregado',hora:'entregadoHora',txt:'Entregado'}};
+const POPK={fac:{...TOGS.fac},desp:{...TOGS.desp},cruce:{...TOGS.cruce},ent:{flag:'entregado',hora:'entregadoHora',txt:'Llegada'}};
 let POP=null;
 function gPop(ev,id,kind){
   ev.stopPropagation();
@@ -2831,10 +2860,27 @@ function gToggle(sec,id){ const k=sec+':'+id; if(GOPEN.has(k)) GOPEN.delete(k); 
 function gpsBox(c,ed){
   const l=c.linkGps||'';
   const abrir=l?`<a class="gps-open" href="${esc(l)}" target="_blank" rel="noopener">📍 Abrir GPS ↗</a>`:'';
-  const est=c.linkGpsEstado==='vencido'?' · <b style="color:var(--red,#c0392b)">⚠️ vencido: pedir link nuevo</b>':c.linkGpsEstado==='error'?' · no se pudo leer':(c.gpsUlt&&c.gpsUlt.dir?' · última: '+esc(c.gpsUlt.dir):'');
-  const meta=l&&c.linkGpsAt?`<div class="gps-meta">Link pegado ${esc(fmtGpsAt(c.linkGpsAt))}${c.linkGpsPor?' por '+esc(c.linkGpsPor.split('@')[0]):''}${est}</div>`:'';
+  const ult=(c.gpsRobot&&c.gpsRobot.dir)||(c.gpsUlt&&c.gpsUlt.dir)||'';
+  const est=gpsVencido(c)&&!c.entregado?' · <b style="color:var(--red,#c0392b)">⚠️ vencido: pedir link nuevo</b>':c.linkGpsEstado==='error'?' · no se pudo leer':(ult?' · última: '+esc(ult):'');
+  const sombra=[c.cruceSombra&&!c.cruceListo?'cruce '+esc(c.cruceSombra.hora):'',c.llegadaSombra&&!c.entregado?'llegada '+esc(c.llegadaSombra.hora)+' ('+esc(c.llegadaSombra.destino||'')+')':''].filter(Boolean).join(', ');
+  const meta=l&&c.linkGpsAt?`<div class="gps-meta">Link pegado ${esc(fmtGpsAt(c.linkGpsAt))}${c.linkGpsPor?' por '+esc(c.linkGpsPor.split('@')[0]):''}${est}${gpsAvance(c)}${sombra?' · 👁 el robot habría marcado: '+sombra:''}</div>`:'';
   if(!ed) return `<div class="gps-box">${abrir}${meta}</div>`;
   return `<div class="gps-box"><input type="url" inputmode="url" class="gps-in" placeholder="📍 Link GPS (pegar link del viaje)" value="${esc(l)}" onchange="gSetGps('${c.id}',this)"/>${abrir}${meta}</div>`;
+}
+function gpsVencido(c){ return c.linkGpsEstado==='vencido'||(c.gpsRobot&&c.gpsRobot.link==='vencido'); }
+function gpsTag(c){
+  const venc=gpsVencido(c), g=c.gpsRobot||{};
+  const av=g.kmDest!==undefined&&g.destino?' · faltan '+Math.round(g.kmDest)+' km a '+g.destino:'';
+  return `<a class="tag-gps" href="${esc(c.linkGps)}" target="_blank" rel="noopener" title="${venc?'Link GPS vencido: pedir uno nuevo al transportista':'Abrir GPS del viaje'+av+(c.gpsUlt&&c.gpsUlt.dir?' · '+esc(c.gpsUlt.dir):'')}" onclick="event.stopPropagation()">${venc?'⚠️':'📍'}</a>`;
+}
+// Texto del avance que anota el robot 24/7: "→ Fresh Express Salinas: faltan 120 km · hace 12 min"
+function gpsAvance(c){
+  const g=c.gpsRobot; if(!g||c.entregado) return '';
+  const hace=g.t?Math.max(0,Math.round((Date.now()-g.t)/60000)):null;
+  const cuando=hace===null?'':hace<60?` · hace ${hace} min`:` · hace ${Math.round(hace/60)} h`;
+  if(!g.destino) return ' · <span style="color:var(--text3)">destino sin geocerca (📍 Destinos)</span>';
+  if(g.kmDest===undefined) return ` · → ${esc(g.destino)}${g.link==='vencido'?'':' (sin ubicar en 📍 Destinos)'}`;
+  return ` · → ${esc(g.destino)}: <b>faltan ${g.kmDest<10?g.kmDest:Math.round(g.kmDest)} km</b>${cuando}`;
 }
 function fmtGpsAt(iso){
   const d=new Date(iso); if(isNaN(d)) return '';
@@ -2872,10 +2918,11 @@ async function gEntregado(id){
   const c=TRK[id]; if(!c) return;
   let u;
   if(c.entregado){
-    if(!confirm('¿Quitar la marca de "Entregado" de este camión?')) return;
-    u={entregado:false,entregadoFecha:'',entregadoHora:'',entregadoPor:''};
-  } else u={entregado:true,entregadoFecha:today(),entregadoHora:hhmm(),entregadoPor:miEmail()};
-  if(await gUpd(id,u)) toast(u.entregado?'Marcado como entregado ✓':'Marca de entregado quitada',u.entregado?'success':undefined);
+    if(!confirm('¿Quitar la marca de "Llegada" de este camión?'+(c.entregadoPor==='gps'?' El robot ya no la volverá a poner.':''))) return;
+    // Si se quita a mano, el robot no la vuelve a marcar (igual que Facturado por correo).
+    u={entregado:false,entregadoFecha:'',entregadoHora:'',entregadoPor:'',llegadaAuto:false,llegadaQuitada:true};
+  } else u={entregado:true,entregadoFecha:today(),entregadoHora:hhmm(),entregadoPor:miEmail(),llegadaAuto:false};
+  if(await gUpd(id,u)) toast(u.entregado?'Llegada marcada ✓':'Marca de llegada quitada',u.entregado?'success':undefined);
 }
 function gSetFecha(id,el){ if(!el.value) return; el.blur(); gUpd(id,{fecha:el.value}); }
 async function gJuntar(id,sel){
@@ -2946,6 +2993,86 @@ async function guardarUsuarios(){
   }catch(e){ toast('No se pudo guardar: '+e.message,'error'); }
 }
 
+// ── Destinos (geocercas) y modo del robot GPS 24/7 ──
+// El catálogo vive en config/destinos {lista:[{id,nombre,dir,claves[],clientes[],radio,lat,lng,activo}]} y el modo en
+// config/robot {modo:'sombra'|'real'|'apagado', ultima, resumen, error}. El robot (Apps Script) ubica en el mapa las
+// direcciones nuevas y anota en cada camión gpsRobot (faltan X km), cruceSombra/llegadaSombra o las marcas reales.
+let DST=null, RBT=null;
+const RB_MODOS={sombra:'👁 Sombra (solo anota)',real:'✅ Real (marca y avisa)',apagado:'⏸ Apagado'};
+async function abrirDestinos(){
+  if(!esAdmin()) return;
+  document.getElementById('dst-modal').classList.remove('hidden');
+  document.getElementById('dst-body').innerHTML='<div class="d-vacio">Cargando…</div>';
+  try{
+    const [d,r]=await Promise.all([db.collection('config').doc('destinos').get(),db.collection('config').doc('robot').get()]);
+    DST=JSON.parse(JSON.stringify((d.exists&&d.data().lista)||[])); RBT=r.exists?r.data():{};
+  }catch(e){ document.getElementById('dst-body').innerHTML='<div class="d-vacio">No se pudo leer: '+esc(e.message)+'</div>'; return; }
+  dstRender();
+}
+function cerrarDestinos(){ document.getElementById('dst-modal').classList.add('hidden'); }
+function dstRender(){
+  const modo=RBT.modo||'sombra';
+  const hace=RBT.ultima?Math.round((Date.now()-Date.parse(RBT.ultima))/60000):null;
+  const vivo=hace!==null&&hace<=25;
+  const estTxt=hace===null?'⚠️ El robot todavía no ha corrido (falta instalarlo en Apps Script).'
+    :(vivo?'🟢':'🔴')+' Última revisión hace '+(hace<60?hace+' min':Math.round(hace/60)+' h')+(RBT.resumen?' · '+esc(RBT.resumen):'')
+     +(RBT.error?' · <b style="color:var(--red)">'+esc(RBT.error)+'</b>':'')+(!vivo?' · revisar el activador en Apps Script':'');
+  let h='<div class="dst-robot"><b style="font-size:13px">Robot:</b>'+Object.keys(RB_MODOS).map(m=>`<button class="tg${m===modo?' sel':''}" onclick="dstModo('${m}')">${RB_MODOS[m]}</button>`).join('')+'</div>'
+    +'<div class="dst-est">'+estTxt+'</div>';
+  if(!DST.length) h+='<div class="d-vacio">Todavía no hay destinos: el robot crea la lista inicial en su primera corrida.</div>';
+  h+=DST.map((d,i)=>{
+    const ub=isFinite(d.lat)&&d.lat;
+    const est=ub?`✅ <a href="https://www.google.com/maps/search/?api=1&query=${d.lat},${d.lng}" target="_blank" rel="noopener">Ver en mapa ↗</a>${d.geoTipo&&d.geoTipo!=='ROOFTOP'?' <span style="color:var(--text3)">(ubicación aproximada: revisar)</span>':''}`
+      :d.geoError?`⚠️ No se encontró la dirección (${esc(d.geoError)})`:d.dir?'⏳ El robot la ubica en su siguiente corrida':'⚠️ Falta dirección';
+    return `<div class="dst-item${d.activo===false?' off':''}">
+      <div class="dst-head"><span>${esc(d.nombre||'(sin nombre)')}</span><span class="dst-ok">${est}</span></div>
+      <div class="dst-grid">
+        <label>Nombre<input value="${esc(d.nombre||'')}" onchange="dstSet(${i},'nombre',this.value)"/></label>
+        <label>Radio de la geocerca (m)<input type="number" min="100" max="3000" step="50" value="${esc(d.radio||500)}" onchange="dstSet(${i},'radio',Number(this.value)||500)"/></label>
+        <label class="full">Dirección<input value="${esc(d.dir||'')}" placeholder="Calle y número, ciudad, estado, CP" onchange="dstSet(${i},'dir',this.value,true)"/></label>
+        <label>Palabras en "Destination" de ventas<input value="${esc((d.claves||[]).join(', '))}" onchange="dstSet(${i},'claves',dstLista(this.value))"/></label>
+        <label>Solo para clientes (vacío = todos)<input value="${esc((d.clientes||[]).join(', '))}" onchange="dstSet(${i},'clientes',dstLista(this.value))"/></label>
+        <label class="full">Coordenadas (opcional: pegar "lat, lng" desde Google Maps si la dirección no cae en la entrada del patio)<input value="${ub?esc(d.lat+', '+d.lng):''}" placeholder="36.6512, -121.6268" onchange="dstCoords(${i},this.value)"/></label>
+      </div>
+      <div style="display:flex;gap:6px;justify-content:flex-end;margin-top:.4rem">
+        <button class="btn btn-outline btn-sm" onclick="dstSet(${i},'activo',${d.activo===false})">${d.activo===false?'Activar':'Pausar'}</button>
+        <button class="btn btn-outline btn-sm" onclick="dstQuitar(${i})">Quitar</button>
+      </div></div>`;
+  }).join('');
+  h+=`<div class="modal-actions" style="flex-wrap:wrap">
+      <button class="btn btn-outline" onclick="dstAgregar()">+ Agregar destino</button>
+      <button class="btn btn-outline" onclick="cerrarDestinos()">Cancelar</button>
+      <button class="btn btn-primary" onclick="dstGuardar()">Guardar destinos</button></div>`;
+  document.getElementById('dst-body').innerHTML=h;
+}
+function dstLista(v){ return String(v||'').split(',').map(x=>x.trim()).filter(Boolean); }
+function dstSet(i,k,v,regeo){
+  DST[i][k]=v;
+  if(regeo){ delete DST[i].lat; delete DST[i].lng; DST[i].geoTipo=''; DST[i].geoError=''; } // el robot la vuelve a ubicar
+  dstRender();
+}
+function dstCoords(i,v){
+  const m=String(v||'').match(/(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)/);
+  if(!v.trim()){ delete DST[i].lat; delete DST[i].lng; dstRender(); return; }
+  if(!m||Math.abs(+m[1])>90||Math.abs(+m[2])>180){ toast('Coordenadas no válidas: deben ser "lat, lng"','error'); return; }
+  DST[i].lat=+m[1]; DST[i].lng=+m[2]; DST[i].geoTipo='MANUAL'; DST[i].geoError=''; dstRender();
+}
+function dstAgregar(){ DST.push({id:'d'+Date.now().toString(36),nombre:'',dir:'',claves:[],clientes:[],radio:500,activo:true}); dstRender(); }
+function dstQuitar(i){ if(confirm('¿Quitar "'+(DST[i].nombre||'este destino')+'"? El robot dejará de marcar llegadas ahí.')){ DST.splice(i,1); dstRender(); } }
+async function dstGuardar(){
+  if(DST.some(d=>!d.nombre||!(d.claves||[]).length)){ toast('Cada destino necesita nombre y al menos una palabra de "Destination"','error'); return; }
+  try{
+    await db.collection('config').doc('destinos').set({lista:DST,actualizado:new Date().toISOString(),actualizadoPor:miEmail()});
+    toast('Destinos guardados','success'); cerrarDestinos();
+  }catch(e){ toast('No se pudo guardar: '+e.message,'error'); }
+}
+async function dstModo(m){
+  if(m===(RBT.modo||'sombra')) return;
+  if(m==='real'&&!confirm('Modo real: el robot marcará Cruce y Llegada y mandará los avisos. ¿Continuar?')) return;
+  try{ await db.collection('config').doc('robot').set({modo:m,modoPor:miEmail(),modoAt:new Date().toISOString()},{merge:true}); RBT.modo=m; dstRender(); toast('Robot en modo '+RB_MODOS[m]); }
+  catch(e){ toast('No se pudo cambiar: '+e.message,'error'); }
+}
+
 // ── Exportar lo que se ve en el panel (un renglón por producto) ──
 function exportCSV(){
   const hoy=today(), man=manFecha(), vivos=WIN.filter(c=>!c.eliminado);
@@ -2968,12 +3095,12 @@ async function exportDespachadosHistorial(){
   try{
     const snap=await col().where('despachado','==',true).get();
     const all=snap.docs.map(d=>({id:d.id,...d.data()}));
-    const header=['Fecha despacho','Hora despacho','Cliente','SO','Producto','Comentario','Tarimas','Destino','Fecha entrega (programada)','Transportista','Eco Caja','Eco Truck','Cruce','Hora Cruce','Entregado','Fecha entregado','Hora entregado','Marcado por'];
+    const header=['Fecha despacho','Hora despacho','Cliente','SO','Producto','Comentario','Tarimas','Destino','Fecha entrega (programada)','Transportista','Eco Caja','Eco Truck','Cruce','Hora Cruce','Llegada','Fecha llegada','Hora llegada','Marcada por'];
     const rows=[header];
     all.sort((a,b)=>(a.despachadoFecha||a.fecha||'').localeCompare(b.despachadoFecha||b.fecha||'')).forEach(c=>{
       (c.ordenes||[{}]).forEach(o=>{
         (o.productos||[{}]).forEach(p=>{
-          rows.push([c.despachadoFecha||c.fecha||'',c.horaDespacho||'',o.cliente||'',o.qt||'',p.producto||'',o.comentario||'',p.tarimas||'',o.destino||'',o.fechaEntrega||'',c.transportista||'',c.ecoBox||'',c.ecoTruck||'',c.cruceListo?'Sí':'No',c.horaCruce||'',c.entregado?'Sí':'No',c.entregadoFecha||'',c.entregadoHora||'',c.entregadoPor||'']);
+          rows.push([c.despachadoFecha||c.fecha||'',c.horaDespacho||'',o.cliente||'',o.qt||'',p.producto||'',o.comentario||'',p.tarimas||'',o.destino||'',o.fechaEntrega||'',c.transportista||'',c.ecoBox||'',c.ecoTruck||'',c.cruceListo?'Sí':'No',c.horaCruce||'',c.entregado?'Sí':'No',c.entregadoFecha||'',c.entregadoHora||'',c.entregadoPor==='gps'?'GPS'+(c.llegadaDestino?' ('+c.llegadaDestino+')':''):(c.entregadoPor||'')]);
         });
       });
     });
