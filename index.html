@@ -1366,6 +1366,8 @@ function ventasUrl(){ return (CFG.ventasUrl||VENTAS_URL_DEFAULT||'').trim(); }
 function llaveOrden(o){ if(o.ventasKey) return o.ventasKey; const q=String(o.qt||'').trim(); return /^\d+$/.test(q)?'SO:'+q:null; }
 // SO pendiente (vacío o con texto "PEND…"/"HOLD", p. ej. "SO PENDIENTE 1" o "HOLD"): no se agrega a ningún programa hasta que ventas le asigne número.
 function esPendienteVentas(v){ return !!v.pendiente||/^(pend|hold)/i.test(String(v.so||'')); }
+// Orden cancelada en ventas: la nota "CANCEL"/"Cancelado" puede venir en el PO (Client PO) o en el SO. Si aparece, la orden está cancelada (regla de Luis, 20-dic-2026).
+function esCanceladaVentas(v){ return /cancel/i.test(String(v.po||''))||/cancel/i.test(String(v.so||'')); }
 function esEspera(c){ return !c.estatusCarga||c.estatusCarga==='En espera'; }
 
 function snapVentas(v){
@@ -1420,6 +1422,7 @@ function planSync(trucks,ventas,fecha,opts){
         if(cands.length===1){ v=cands[0]; reusadas.add(v.key); }
       }
       if(!v){ avisos.push(`SO ${o.qt||'PENDIENTE'} ya no aparece en ventas`); fuera=true; return; }
+      if(esCanceladaVentas(v)){ avisos.push(`SO ${o.qt||v.so} cancelada en ventas`+(v.po?` (PO: ${v.po})`:'')); fuera=true; return; }
       const snap=snapVentas(v);
       if(snap===o.ventasSnap&&v.key===o.ventasKey) return;
       const d=diffVentas(o.ventasSnap,v);
@@ -1451,7 +1454,7 @@ function planSync(trucks,ventas,fecha,opts){
     if(Object.keys(update).length) acciones.push({id:c.id,update,auto:tocado,movido:!!update.fecha});
   });
   const fechas=new Set([].concat(fecha));
-  const nuevasSO=ventas.ordenes.filter(v=>fechas.has(v.cosecha)&&!esPendienteVentas(v)&&!importadas.has(v.key)&&!reusadas.has(v.key));
+  const nuevasSO=ventas.ordenes.filter(v=>fechas.has(v.cosecha)&&!esPendienteVentas(v)&&!esCanceladaVentas(v)&&!importadas.has(v.key)&&!reusadas.has(v.key));
   return {acciones,nuevasSO};
 }
 
@@ -1885,7 +1888,7 @@ async function revisarVentas(manual,forzar,importar){
 
 // Crea un camión por cada SO nuevo. El id sale del SO, así dos personas que actualizan a la vez no duplican camiones.
 async function importarNuevas(lista){
-  const orden=[...lista].filter(v=>!esPendienteVentas(v)).sort((a,b)=>a.cosecha.localeCompare(b.cosecha)||(a.prioridad||'zz').localeCompare(b.prioridad||'zz')||a.cliente.localeCompare(b.cliente));
+  const orden=[...lista].filter(v=>!esPendienteVentas(v)&&!esCanceladaVentas(v)).sort((a,b)=>a.cosecha.localeCompare(b.cosecha)||(a.prioridad||'zz').localeCompare(b.prioridad||'zz')||a.cliente.localeCompare(b.cliente));
   const base=Date.now(); let n=0;
   for(let i=0;i<orden.length;i++){
     const v=orden[i], o=ordenDesdeVentas(v);
@@ -1974,7 +1977,7 @@ function cerrarImportar(){ document.getElementById('ventas-modal').classList.add
 
 function renderImportar(){
   const fecha=document.getElementById('sup-fecha').value;
-  const delDia=VENTAS.ordenes.filter(v=>v.cosecha===fecha&&!esPendienteVentas(v))
+  const delDia=VENTAS.ordenes.filter(v=>v.cosecha===fecha&&!esPendienteVentas(v)&&!esCanceladaVentas(v))
     .sort((a,b)=>(a.prioridad||'zz').localeCompare(b.prioridad||'zz')||a.cliente.localeCompare(b.cliente));
   const enApp={};
   ventasWin.forEach(c=>(c.ordenes||[]).forEach(o=>{ const k=llaveOrden(o); if(k) enApp[k]=c; }));
@@ -2219,7 +2222,7 @@ function gTruckHtml(c,sec,ed){
     if(k==='destino'&&pr) extra=`<span class="tag-urg ${pr.nivel}" title="${esc(pr.texto)}">${pr.nivel==='tarde'?'⚠ Tarde':'⚡ Urgente'}</span>`;
     if(k==='cruce'&&c.linkGps&&!c.cruceListo) extra=gpsTag(c);
     if(k==='entregado'&&c.linkGps&&c.cruceListo&&!c.entregado) extra=gpsTag(c);
-    if(k==='destino'&&c.ventasAviso?.fuera) extra+='<span class="tag-fuera" title="Este SO ya no aparece en la hoja de ventas">No está en programa</span>';
+    if(k==='destino'&&c.ventasAviso?.fuera) extra+='<span class="tag-fuera" title="Este SO ya no aparece o está cancelado en la hoja de ventas">No está en programa</span>';
     return `<td class="${gCls(k,sec)}">${gCell(c,k,sec,ed)}${extra}</td>`;
   }).join('')+'</tr>';
   if(open) h+=`<tr class="g-detail"><td colspan="${cols.length}"><div class="g-box">${gDetail(c,sec,ed)}</div></td></tr>`;
