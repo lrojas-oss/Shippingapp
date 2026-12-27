@@ -3000,7 +3000,7 @@ function dstRender(){
      +(RBT.error?' · <b style="color:var(--red)">'+esc(RBT.error)+'</b>':'')+(!vivo?' · revisar el activador en Apps Script':'');
   let h='<div class="dst-robot"><b style="font-size:13px">Robot:</b>'+Object.keys(RB_MODOS).map(m=>`<button class="tg${m===modo?' sel':''}" onclick="dstModo('${m}')">${RB_MODOS[m]}</button>`).join('')+'</div>'
     +'<div class="dst-est">'+estTxt+'</div>';
-  const rm=RBT.revModo||'sombra', rh=RBT.revUltima?Math.round((Date.now()-Date.parse(RBT.revUltima))/60000):null;
+  const rm=RBT.revModo||'real', rh=RBT.revUltima?Math.round((Date.now()-Date.parse(RBT.revUltima))/60000):null;
   h+='<div class="dst-robot"><b style="font-size:13px">Revisión de facturas y manifiestos:</b>'+Object.keys(REV_MODOS).map(m=>`<button class="tg${m===rm?' sel':''}" onclick="revModo('${m}')">${REV_MODOS[m]}</button>`).join('')+'</div>'
     +'<div class="dst-est">'+(rh===null?'⚠️ Todavía no ha corrido (falta instalarlo en Apps Script).':(rh<=50?'🟢':'🔴')+' Última revisión hace '+(rh<60?rh+' min':Math.round(rh/60)+' h')+(RBT.revResumen?' · '+esc(RBT.revResumen):'')+(RBT.revError?' · <b style="color:var(--red)">'+esc(RBT.revError)+'</b>':''))+'</div>';
   if(!DST.length) h+='<div class="d-vacio">Todavía no hay destinos: el robot crea la lista inicial en su primera corrida.</div>';
@@ -3031,7 +3031,7 @@ function dstRender(){
 }
 const REV_MODOS={sombra:'👁 Sombra (solo a Luis)',real:'✅ Real (avisa a los tres)',apagado:'⏸ Apagado'};
 async function revModo(m){
-  if(m===(RBT.revModo||'sombra')) return;
+  if(m===(RBT.revModo||'real')) return;
   if(m==='real'&&!confirm('Modo real: los errores se avisarán a Luis, Saul Beltran y dispatchers, y todos verán la marca en la app. ¿Continuar?')) return;
   try{ await db.collection('config').doc('robot').set({revModo:m,revModoPor:miEmail(),revModoAt:new Date().toISOString()},{merge:true}); RBT.revModo=m; dstRender(); toast('Revisión en modo '+REV_MODOS[m]); }
   catch(e){ toast('No se pudo cambiar: '+e.message,'error'); }

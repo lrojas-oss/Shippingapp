@@ -11,8 +11,8 @@
  *   4. Si algo no coincide: push + correo. Si solo hay que revisar: push. Si llega la corrección: avisa que ya quedó.
  *
  * Modos (documento config/robot, campo "revModo"; se cambia desde la app → 📍 Destinos):
- *   - "sombra" (por defecto): revisa igual, pero avisa solo a Luis y en la app solo lo ve el administrador.
- *   - "real":   avisa a los tres y lo ven todos.
+ *   - "real" (por defecto, decisión de Luis 27-dic-2026): avisa a los tres y lo ven todos.
+ *   - "sombra": revisa igual, pero avisa solo a Luis y en la app solo lo ve el administrador.
  *   - "apagado": no hace nada.
  *
  * Instalar: correr una vez instalarRevision() desde el editor. Quitar: quitarRevision().
@@ -34,7 +34,7 @@ function instalarRevision() {
   if (!p.getProperty('rv_desde')) p.setProperty('rv_desde', String(Date.now())); // lo anterior se revisa sin mandar avisos
   p.deleteProperty('rv_ultima');
   ScriptApp.newTrigger('robotRevision').timeBased().everyMinutes(10).create();
-  console.log('Robot de revisión instalado: revisa cada ' + RV_CADA_MIN + ' minutos. Modo actual: ' + ((fsGet_('config/robot') || {}).revModo || 'sombra'));
+  console.log('Robot de revisión instalado: revisa cada ' + RV_CADA_MIN + ' minutos. Modo actual: ' + ((fsGet_('config/robot') || {}).revModo || 'real'));
 }
 function quitarRevision() {
   ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'robotRevision') ScriptApp.deleteTrigger(t); });
@@ -73,7 +73,7 @@ function robotRevision() {
   const lock = LockService.getUserLock(); // distinto al del GPS: no se estorban
   if (!lock.tryLock(3000)) return;
   try {
-    const modo = (fsGet_('config/robot') || {}).revModo || 'sombra';
+    const modo = (fsGet_('config/robot') || {}).revModo || 'real';
     if (modo === 'apagado') return;
     props.setProperty('rv_ultima', String(inicio));
     const desde = Number(props.getProperty('rv_desde') || inicio);
