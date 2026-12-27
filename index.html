@@ -419,6 +419,13 @@ body{font-family:var(--font);background:var(--bg);color:var(--text);font-size:14
 #avisos-modal .modal-box{max-width:460px;}
 #dst-modal .modal-box{max-width:640px;}
 .tag-sombra{font-size:10px;color:var(--text3);margin-left:4px;white-space:nowrap;cursor:help;}
+/* ── Revisión de documentos (factura, BOL y manifiesto) ── */
+.rev-b{border:none;background:none;cursor:pointer;font-size:14px;line-height:1;padding:2px 3px;margin-left:2px;vertical-align:middle;}
+.rev-b.visto{opacity:.45;}
+.rev-pop{max-width:min(420px,92vw);max-height:70vh;overflow:auto;white-space:normal;}
+.rev-f{font-size:12px;line-height:1.45;margin:.35rem 0;text-align:left;}
+.rev-f ul{list-style:none;margin:.2rem 0 0;padding:0;}
+.rev-f li{padding:.2rem 0;border-top:1px solid var(--border);}
 .dst-robot{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:.5rem 0 .25rem;}
 .dst-robot .tg.sel{background:var(--accent);color:#fff;border-color:var(--accent);}
 .dst-est{font-size:12px;color:var(--text3);margin-bottom:.75rem;}
@@ -1759,13 +1766,14 @@ function avRender(){
     <label class="av-chk"><input type="checkbox" id="av-desp" ${ev.despacho!==false?'checked':''} ${activo?'onchange="avGuardarEventos()"':''}/> 🚚 Se despacha un camión <small>(no te avisa de los que despachas tú)</small></label>
     <label class="av-chk"><input type="checkbox" id="av-cruce" ${ev.cruce!==false?'checked':''} ${activo?'onchange="avGuardarEventos()"':''}/> 🛰 Un camión cruza la frontera</label>
     <label class="av-chk"><input type="checkbox" id="av-llegada" ${ev.llegada!==false?'checked':''} ${activo?'onchange="avGuardarEventos()"':''}/> 🏁 Un camión llega a su destino <small>(detectado por GPS)</small></label>
+    ${['lrojas@harvesttekmex.com','sbeltran@sfcos.com','coolmxl4@harvesttekmex.com'].includes(miEmail())?`<label class="av-chk"><input type="checkbox" id="av-revision" ${ev.revision!==false?'checked':''} ${activo?'onchange="avGuardarEventos()"':''}/> ⚠️ Una factura o un manifiesto no coincide</label>`:''}
     <div class="modal-actions" style="flex-wrap:wrap">
       ${activo?'<button class="btn btn-outline" onclick="avDesactivar()">Desactivar aquí</button><button class="btn btn-outline" onclick="avProbar()">Probar aviso</button>':''}
       <button class="btn btn-outline" onclick="cerrarAvisos()">Cerrar</button>
       ${activo?'':'<button class="btn btn-primary" onclick="avActivar()">Activar avisos aquí</button>'}
     </div>`;
 }
-function avEventosUI(){ return {despacho:!!document.getElementById('av-desp')?.checked,cruce:!!document.getElementById('av-cruce')?.checked,llegada:!!document.getElementById('av-llegada')?.checked}; }
+function avEventosUI(){ return {despacho:!!document.getElementById('av-desp')?.checked,cruce:!!document.getElementById('av-cruce')?.checked,llegada:!!document.getElementById('av-llegada')?.checked,revision:document.getElementById('av-revision')?.checked!==false}; }
 async function avActivar(){
   try{
     const perm=await Notification.requestPermission();
@@ -2034,7 +2042,7 @@ async function importarSeleccion(juntar){
 // ── PANEL ÚNICO (tabla editable tipo hoja de cálculo, en vivo) ──
 // Un renglón por camión. Lo que viene de ventas está bloqueado; de Transportista en adelante se edita en la celda.
 // Como cada camión es un solo registro, transportista / cajas / estatus se capturan una vez y valen para todos sus productos.
-let WIN=[], DESP=[], TRK={}, unsubWin=null, unsubDesp=null, winOk=false, despOk=false, panelDia='';
+let WIN=[], DESP=[], TRK={}, unsubWin=null, unsubDesp=null, unsubRev=null, REV={}, winOk=false, despOk=false, panelDia='';
 let GOPEN=new Set(), GDIRTY=false, despLimit=20, despTotal=0, despScrollBound=false;
 const DESP_PAGE=20;
 // Ventana "en vivo" de Despachados: el listener de despachado==true ya no se queda abierto sobre
@@ -2162,7 +2170,7 @@ function gCell(c,k,sec,ed){
       if(sc==='Cargado') return `<button class="tg tgc on status-cargado" onclick="gPopEst(event,'${id}')" title="Cargado: tocar para corregir la hora o cambiar el estatus">Cargado ${esc(to24(c.horaCargado)||c.horaCargado||'')}</button>`;
       return `<select class="pill-sel tgc-sel status-${key}" onchange="gEstatus('${id}',this)">${ESTATUS.map(s=>`<option${s===sc?' selected':''}>${s}</option>`).join('')}</select>`;
     }
-    case 'fac': return gTog(c,'fac',ed,true);
+    case 'fac': return gTog(c,'fac',ed,true)+revIcono(c);
     case 'desp': return gTog(c,'desp',ed,true);
     case 'cruce': return gTog(c,'cruce',ed,true);
     case 'entregado': {
@@ -2305,7 +2313,7 @@ function dCard(c,ed,hecho,hoy){
   const cli=dUniq(ords.map(o=>o.cliente)).join(' / ')||'–';
   const so=dUniq(ords.map(o=>o.qt)).join(', ')||'–';
   const est=c.estatusCarga||'En espera', listo=est==='Cargado'||est==='Fuera de rampa';
-  const pill=hecho?`<span class="d-pill d-ok">✓ ${esc(to24(c.horaDespacho||'')||'Despachado')}</span>${bolPill(c)}`
+  const pill=hecho?`<span class="d-pill d-ok">✓ ${esc(to24(c.horaDespacho||'')||'Despachado')}</span>${bolPill(c)}${revIcono(c)}`
                   :`<span class="d-pill${listo?' d-listo':''}">${esc(est)}</span>`;
   const atras=!hecho&&c.fecha<hoy?`<span class="d-atras" title="Fecha de carga">${c.fecha===addDays(hoy,-1)?'Ayer':fmtCorta(c.fecha)}</span>`:'';
   const btn=!ed?'':hecho?(bolCancelable(c)?`<button class="btn btn-outline btn-sm" onclick="bolCancelarId('${c.id}')">Cancelar envío</button> `:'')+`<button class="btn btn-outline btn-sm" onclick="dAbrir('${c.id}',true)">Reenviar</button>`
@@ -2666,7 +2674,7 @@ function renderTransportDetail(all){
 }
 
 // ── Arranque y escucha en vivo ──
-function panelStop(){ if(unsubWin) unsubWin(); if(unsubDesp) unsubDesp(); unsubWin=unsubDesp=null; }
+function panelStop(){ if(unsubWin) unsubWin(); if(unsubDesp) unsubDesp(); if(unsubRev) unsubRev(); unsubWin=unsubDesp=unsubRev=null; }
 function panelStart(){
   panelDia=today();
   const mf=document.getElementById('man-fecha'), man=addDays(panelDia,1);
@@ -2694,6 +2702,9 @@ function panelListen(){
     .onSnapshot(s=>{ WIN=lista(s); winOk=true; gRender(); },err);
   unsubDesp=col().where('despachado','==',true).where('fecha','>=',addDays(panelDia,-DESP_DIAS))
     .onSnapshot(s=>{ DESP=lista(s); despOk=true; gRender(); },err);
+  // Resultado de la revisión de documentos (lo escribe el robot). Si falla, el panel sigue igual, solo sin la marca.
+  unsubRev=db.collection('revisiones').where('t','>=',Date.now()-REV_DIAS*86400000)
+    .onSnapshot(s=>{ REV={}; s.docs.forEach(d=>{ REV[d.id]=d.data(); }); gRender(); },e=>console.warn('revisiones',e));
 }
 function onManFecha(){ const mf=document.getElementById('man-fecha'); if(!mf.value) mf.value=addDays(today(),1); mf.blur(); gRender(); revisarVentas(false); }
 // Si la fecha elegida cae dentro de la ventana "en vivo" (DESP_DIAS), se filtra sobre DESP tal cual
@@ -2736,6 +2747,51 @@ async function gUpd(id,u){
 }
 const POPK={fac:{...TOGS.fac},desp:{...TOGS.desp},cruce:{...TOGS.cruce},ent:{flag:'entregado',hora:'entregadoHora',txt:'Llegada'}};
 let POP=null;
+// ══ REVISIÓN DE DOCUMENTOS ══
+// El robot (Apps Script robot-revision.gs, cada 20 min) compara factura, BOL y manifiesto y guarda revisiones/{SO}.
+// En modo sombra solo lo ve el administrador.
+const REV_DIAS=12;
+function revDe(c){ return dUniq(ordsDe(c).flatMap(o=>String(o.qt||'').match(/\d{6}/g)||[])).map(so=>REV[so]).filter(r=>r&&(!r.sombra||esAdmin())); }
+function revHuella(r){ // cambia si cambia cualquier hallazgo: así "Ya lo revisé" no tapa un error nuevo
+  const t=[r.factura,r.manifiesto].flatMap(f=>f?(f.hallazgos||[]).map(h=>h.n+h.campo+h.txt):[]).concat(r.sinManifiesto&&!r.manifiesto?['sinman']:[]).sort().join('|');
+  let h=5381; for(let i=0;i<t.length;i++) h=((h*33)^t.charCodeAt(i))>>>0; return h.toString(36);
+}
+function revNivel(r){ return r.nivel==='error'?2:(r.nivel==='revisar'||(r.sinManifiesto&&!r.manifiesto))?1:0; }
+function revIcono(c){
+  const L=revDe(c); if(!L.length) return '';
+  const pend=L.filter(r=>revNivel(r)&&(c.revVisto||{})[r.so]!==revHuella(r)), n=Math.max(0,...pend.map(revNivel)), alguno=L.some(revNivel);
+  const falta=L.some(r=>!r.manifiesto);
+  const ic=n===2?'⚠️':n===1?'🟡':alguno?'☑️':falta?'📄':'✅';
+  const tit=n===2?'Hay errores en los documentos':n===1?'Hay datos por revisar':alguno?'Con observaciones ya revisadas':falta?'La factura coincide; falta que llegue el manifiesto':'Factura y manifiesto revisados: todo coincide';
+  return `<button class="rev-b${!n&&alguno?' visto':''}" onclick="revPop(event,'${c.id}')" title="${tit}" aria-label="${tit}">${ic}</button>`;
+}
+function revHtml(r){
+  const fase=(f,nombre,ref)=>`<div class="rev-f"><b>${nombre}</b>${ref?' · '+esc(ref):''}: ${!f?'no ha llegado':f.nivel==='ok'?'✅ coincide':''}${f&&(f.hallazgos||[]).length?'<ul>'+[...f.hallazgos].sort((a,b)=>a.n<b.n?-1:1).map(h=>`<li>${h.n==='e'?'🔴':'🟡'} <b>${esc(h.campo)}:</b> ${esc(h.txt)}</li>`).join('')+'</ul>':''}</div>`;
+  return `<div class="rev-f"><b>SO ${esc(r.so)}</b>${r.sombra?' · 👁 modo sombra':''}${r.sinManifiesto&&!r.manifiesto?'<br>🟡 El camión cruzó y no ha llegado el manifiesto':''}</div>`
+    +fase(r.factura,'Factura',r.factura&&r.factura.folio?'folio '+r.factura.folio:'')+fase(r.manifiesto,'Manifiesto',r.manifiesto&&r.manifiesto.entry?'entry '+r.manifiesto.entry:'');
+}
+function revPop(ev,id){
+  ev.stopPropagation();
+  const c=TRK[id]; if(!c) return;
+  gPopClose();
+  const L=revDe(c), b=ev.currentTarget.getBoundingClientRect();
+  const porVer=puedeEditar()&&L.some(r=>revNivel(r)&&(c.revVisto||{})[r.so]!==revHuella(r));
+  const d=document.createElement('div'); d.className='g-pop rev-pop';
+  d.innerHTML=`<div class="g-pop-t">Revisión de documentos</div>${L.map(revHtml).join('')}
+    <div class="g-pop-b">${porVer?`<button class="btn btn-outline btn-sm" onclick="revVisto('${id}')">Ya lo revisé</button>`:''}<button class="btn btn-primary btn-sm" onclick="gPopClose()">Cerrar</button></div>`;
+  d.onclick=e=>e.stopPropagation();
+  document.body.appendChild(d);
+  const w=d.offsetWidth, h=d.offsetHeight;
+  let x=Math.min(b.left,window.innerWidth-w-8), y=b.bottom+6;
+  if(y+h>window.innerHeight-8) y=b.top-h-6;
+  d.style.left=Math.max(8,x)+'px'; d.style.top=Math.max(8,y)+'px';
+  POP=d;
+}
+function revVisto(id){
+  const c=TRK[id]; gPopClose(); if(!c) return;
+  const v={...(c.revVisto||{})}; revDe(c).filter(revNivel).forEach(r=>{ v[r.so]=revHuella(r); });
+  gUpd(id,{revVisto:v});
+}
 function gPop(ev,id,kind){
   ev.stopPropagation();
   const c=TRK[id], T=POPK[kind]; if(!c||!T) return;
@@ -2944,6 +3000,9 @@ function dstRender(){
      +(RBT.error?' · <b style="color:var(--red)">'+esc(RBT.error)+'</b>':'')+(!vivo?' · revisar el activador en Apps Script':'');
   let h='<div class="dst-robot"><b style="font-size:13px">Robot:</b>'+Object.keys(RB_MODOS).map(m=>`<button class="tg${m===modo?' sel':''}" onclick="dstModo('${m}')">${RB_MODOS[m]}</button>`).join('')+'</div>'
     +'<div class="dst-est">'+estTxt+'</div>';
+  const rm=RBT.revModo||'sombra', rh=RBT.revUltima?Math.round((Date.now()-Date.parse(RBT.revUltima))/60000):null;
+  h+='<div class="dst-robot"><b style="font-size:13px">Revisión de facturas y manifiestos:</b>'+Object.keys(REV_MODOS).map(m=>`<button class="tg${m===rm?' sel':''}" onclick="revModo('${m}')">${REV_MODOS[m]}</button>`).join('')+'</div>'
+    +'<div class="dst-est">'+(rh===null?'⚠️ Todavía no ha corrido (falta instalarlo en Apps Script).':(rh<=50?'🟢':'🔴')+' Última revisión hace '+(rh<60?rh+' min':Math.round(rh/60)+' h')+(RBT.revResumen?' · '+esc(RBT.revResumen):'')+(RBT.revError?' · <b style="color:var(--red)">'+esc(RBT.revError)+'</b>':''))+'</div>';
   if(!DST.length) h+='<div class="d-vacio">Todavía no hay destinos: el robot crea la lista inicial en su primera corrida.</div>';
   h+=DST.map((d,i)=>{
     const ub=isFinite(d.lat)&&d.lat;
@@ -2969,6 +3028,13 @@ function dstRender(){
       <button class="btn btn-outline" onclick="cerrarDestinos()">Cancelar</button>
       <button class="btn btn-primary" onclick="dstGuardar()">Guardar destinos</button></div>`;
   document.getElementById('dst-body').innerHTML=h;
+}
+const REV_MODOS={sombra:'👁 Sombra (solo a Luis)',real:'✅ Real (avisa a los tres)',apagado:'⏸ Apagado'};
+async function revModo(m){
+  if(m===(RBT.revModo||'sombra')) return;
+  if(m==='real'&&!confirm('Modo real: los errores se avisarán a Luis, Saul Beltran y dispatchers, y todos verán la marca en la app. ¿Continuar?')) return;
+  try{ await db.collection('config').doc('robot').set({revModo:m,revModoPor:miEmail(),revModoAt:new Date().toISOString()},{merge:true}); RBT.revModo=m; dstRender(); toast('Revisión en modo '+REV_MODOS[m]); }
+  catch(e){ toast('No se pudo cambiar: '+e.message,'error'); }
 }
 function dstLista(v){ return String(v||'').split(',').map(x=>x.trim()).filter(Boolean); }
 function dstSet(i,k,v,regeo){

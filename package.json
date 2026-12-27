@@ -1,8 +1,12 @@
 {
   "name": "shippingapp",
   "private": true,
-  "description": "Harvest Tek México — Shipping app. index.html estático + función /api/notificar (avisos push).",
+  "description": "Harvest Tek México — Shipping app. index.html estático + funciones /api/notificar (avisos push) y /api/revisar (revisión de facturas y manifiestos).",
   "dependencies": {
+    "unpdf": "0.12.1",
     "web-push": "3.6.7"
+  },
+  "scripts": {
+    "test": "node --test"
   }
 }
