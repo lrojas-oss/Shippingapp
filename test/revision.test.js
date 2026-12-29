@@ -65,3 +65,13 @@ test('lectura de textos', () => {
   assert.equal(textoNuevo('CAMBIO\n\nEl mar, 22 dic 2026 a la(s) 7:40\nSEAL 1: 1').trim(), 'CAMBIO');
   assert.equal(leerFactura('<cfdi:Emisor Rfc="OTRO"/>'), null);
 });
+
+test('precios extra: se suman a la hoja, y la hoja manda si ya los tiene', () => {
+  const { conPreciosExtra } = require('../lib/revision');
+  const extra = JSON.stringify([['Baloian', 'Cauliflower', 1.23, 'Ctn'], ['Fresh Express', 'Romaine', 9.99, 'Ctn']]);
+  const r = conPreciosExtra(tablas, extra).precios;
+  assert.equal(r.length, tablas.precios.length + 1);
+  assert.equal(r[r.length - 1][5], '1.23');
+  assert.equal(conPreciosExtra(tablas, 'mal'), tablas);
+  assert.equal(conPreciosExtra({ precios: null }, extra).precios, null);
+});

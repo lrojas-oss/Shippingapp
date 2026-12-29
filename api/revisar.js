@@ -5,7 +5,7 @@
 // No guarda nada: el robot guarda el resultado en Firestore.
 const crypto = require('crypto');
 const { leerMensaje } = require('../lib/leer-documentos');
-const { acumular, evaluar, avisos } = require('../lib/revision');
+const { acumular, evaluar, avisos, conPreciosExtra } = require('../lib/revision');
 
 function llaveOk(k) {
   const r = process.env.ROBOT_KEY;
@@ -25,9 +25,10 @@ module.exports = async (req, res) => {
       res.status(200).json({ ok: true, docs });
     } else if (b.accion === 'revisar') {
       const O = b.ordenes || {}, estados = {}, ordenes = {};
+      const tablas = conPreciosExtra(b.tablas, process.env.PRECIOS_EXTRA);
       Object.keys(O).forEach(so => { estados[so] = acumular(O[so].estado, O[so].docs || []); });
       Object.keys(O).forEach(so => {
-        const resultado = evaluar(so, estados, b.tablas);
+        const resultado = evaluar(so, estados, tablas);
         ordenes[so] = { estado: estados[so], resultado, avisos: avisos(so, O[so].antes, resultado) };
       });
       res.status(200).json({ ok: true, ordenes });
